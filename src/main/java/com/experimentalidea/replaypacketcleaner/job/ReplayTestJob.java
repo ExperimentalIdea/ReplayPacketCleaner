@@ -142,16 +142,16 @@ public class ReplayTestJob extends ReplayJob {
             packetListenerList.add(new TestListener());
 
             // Replay editing stage
-            ReplayManipulationTask replayManipulationTask =
-                    new ReplayManipulationTask(
+            ParseReplayTask parseReplayTask =
+                    new ParseReplayTask(
                             this,
                             new ReplayReader(this.sourceZipFile.getInputStream(sourceRecordingEntry), this.asyncReads, true),
                             this.sourceReplaySizeBytes,
                             new ReplayWriter(this.targetOutputStream, this.asyncWrites, true),
-                            this.protocolDirectory.getProtocol(this.metadata.getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL)),
-                            packetListenerList.toArray(new PacketListener[0]));
+                            this.protocolDirectory.getProtocol(this.metadata.getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL)));
 
-            replayManipulationTask.run();
+            parseReplayTask.registerPacketListeners(packetListenerList.toArray(new PacketListener[0]));
+            parseReplayTask.run();
 
             // Start comparing the contents of the source vs the passthrough output. Verify they are both the same.
             boolean failed = false;
@@ -217,7 +217,7 @@ public class ReplayTestJob extends ReplayJob {
                     int targetPacketSize = targetReader.readInt();
                     long targetStartingBytesRead = targetReader.bytesRead();  // current - starting = total read so far for this packet after reading the packet size.
                     int targetPacketID = targetReader.readVarInt();
-                    PacketType.Play targetPacketType = protocol.getPlayPacketType(sourcePacketID);
+                    PacketType.Play targetPacketType = protocol.getPlayPacketType(targetPacketID);
                     int[] targetBytesData = targetReader.readByteArray((int) (targetPacketSize - (targetReader.bytesRead() - targetStartingBytesRead)));
 
                     if (sourceTimeStamp == targetTimeStamp) {

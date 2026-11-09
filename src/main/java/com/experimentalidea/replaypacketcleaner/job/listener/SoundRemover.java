@@ -17,41 +17,33 @@ package com.experimentalidea.replaypacketcleaner.job.listener;
 
 import com.experimentalidea.replaypacketcleaner.packet.*;
 import com.experimentalidea.replaypacketcleaner.packet.listener.*;
+import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
 /// Removes most sound effects
-public class SoundRemover implements CustomSoundEffectPacketListener, EntitySoundEffectPacketListener, SoundEffectPacketListener, GameEventPacketListener, WorldEventPacketListener {
+public class SoundRemover implements PacketListener {
 
     public SoundRemover() {
 
     }
 
-    @Override
-    public void onCustomSoundEffectPacket(CustomSoundEffectPacket customSoundEffectPacket) {
-        customSoundEffectPacket.setWriteCanceled(true);
+    @PacketHandler(ignoreCancelled = true, limit = {PacketType.Play.SOUND_EFFECT, PacketType.Play.CUSTOM_SOUND_EFFECT, PacketType.Play.ENTITY_SOUND_EFFECT})
+    public void onSoundEffectPacket(UnimplementedPacket packet) {
+        packet.setWriteCanceled(true);
     }
 
-    @Override
-    public void onEntitySoundEffectPacket(EntitySoundEffectPacket entitySoundEffectPacket) {
-        entitySoundEffectPacket.setWriteCanceled(true);
-    }
 
-    @Override
-    public void onSoundEffectPacket(SoundEffectPacket soundEffectPacket) {
-        soundEffectPacket.setWriteCanceled(true);
-    }
-
-    @Override
-    public void onGameEventPacket(GameEventPacket gameEventPacket) {
-        GameEventPacket.GameEventType eventType = gameEventPacket.getEventType();
+    @PacketHandler(ignoreCancelled = true)
+    public void onGameEventPacket(GameEventPacket packet) {
+        GameEventPacket.GameEventType eventType = packet.getEventType();
         if (eventType == GameEventPacket.GameEventType.PLAY_PUFFERFISH_STING_SOUND || eventType == GameEventPacket.GameEventType.PLAY_ELDER_GUARDIAN_APPEARANCE) {
-            gameEventPacket.setWriteCanceled(true);
+            packet.setWriteCanceled(true);
         }
     }
 
-    @Override
-    public void onWorldEventPacket(WorldEventPacket worldEventPacket) {
-        if (worldEventPacket.getEventID() < 1500) { // Appears values 3000+ may be particle & sound? Will have to look into that later...
-            worldEventPacket.setWriteCanceled(true);
+    @PacketHandler(ignoreCancelled = true)
+    public void onWorldEventPacket(WorldEventPacket packet) {
+        if (packet.getEventID() < 1500) { // Appears values 3000+ may be particle & sound? Will have to look into that later...
+            packet.setWriteCanceled(true);
         }
     }
 

@@ -18,16 +18,18 @@ package com.experimentalidea.replaypacketcleaner.packet;
 import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
 /// A representation of a Link Entity Packet.
-public class LinkEntitiesPacket extends Packet {
+public class LinkEntitiesPacket extends EntityPacket {
 
     public LinkEntitiesPacket(long packetIndex, int timestamp, int attachedEntityID, int holdingEntityID) {
-        super(packetIndex, timestamp, PacketType.Play.LINK_ENTITIES);
+        super(packetIndex, timestamp, PacketType.Play.LINK_ENTITIES, holdingEntityID, false);
         this.attachedEntityID = attachedEntityID;
-        this.holdingEntityID = holdingEntityID;
+    }
+
+    public LinkEntitiesPacket() {
+        this(-1, -1, -1, -1);
     }
 
     private int attachedEntityID;
-    private int holdingEntityID;
 
 
     /// Get the id of the entity holding the lead.
@@ -41,12 +43,23 @@ public class LinkEntitiesPacket extends Packet {
     }
 
     /// Get the id of the entity being leashed by the attached entity. A value of -1 is for detaching a previously leashed holding entity.
+    /// Returns the same value as getEntityID
     public int getHoldingEntityID() {
-        return this.holdingEntityID;
+        return this.getEntityID();
     }
 
     /// Set the id of the entity being leashed by the attached entity. A value of -1 is for detaching a previously leashed holding entity.
+    /// Same as setEntityID(...)
     public void setHoldingEntityID(int holdingEntityID) {
-        this.holdingEntityID = holdingEntityID;
+        this.setEntityID(holdingEntityID);
     }
+
+
+    @Override
+    public String toString() {
+        return "LinkEntitiesPacket{" + super.toString() +
+                ", attachedEntityID=" + this.attachedEntityID +
+                "}";
+    }
+
 }

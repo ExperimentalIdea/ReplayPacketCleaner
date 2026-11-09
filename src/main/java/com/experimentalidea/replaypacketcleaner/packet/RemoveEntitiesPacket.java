@@ -15,30 +15,52 @@
  * */
 package com.experimentalidea.replaypacketcleaner.packet;
 
+import com.experimentalidea.replaypacketcleaner.util.IntArrayList;
 import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
+
+import java.util.Arrays;
 
 /// A representation of a Remove Entities Packet.
 public class RemoveEntitiesPacket extends Packet {
 
     public RemoveEntitiesPacket(long packetIndex, int timestamp, int[] entityIDs) {
-        super(packetIndex, timestamp, PacketType.Play.REMOVE_ENTITIES);
-        this.entityIDs = entityIDs;
+        super(packetIndex, timestamp, PacketType.Play.REMOVE_ENTITIES, false);
+        this.entityIDsList = new IntArrayList(8);
+        this.entityIDsList.addAll(entityIDs);
     }
 
-    private int[] entityIDs;
+    public RemoveEntitiesPacket() {
+        this(-1, -1, new int[0]);
+    }
+
+    private IntArrayList entityIDsList;
 
 
     ///  Returns the underlying int[] of entity ids
-    public int[] getEntityIDs() {
-        return this.entityIDs;
+    public IntArrayList getEntityIDs() {
+        return this.entityIDsList;
     }
 
-    ///  Replace the underlying int[] of entity ids with a new one. Provided int[] must not be null.
-    public void setEntityIDs(int[] entityIDs) {
+    ///  Replace the underlying IntArrayList of entity ids with a new one. Provided IntArrayList must not be null.
+    public void setEntityIDs(IntArrayList entityIDs) {
         if (entityIDs == null) {
-            throw new IllegalArgumentException("array entityIDs cannot be null");
+            throw new IllegalArgumentException("InArrayList of entityIDs cannot be null");
         }
-        this.entityIDs = entityIDs;
+        this.entityIDsList = entityIDs;
     }
 
+
+    @Override
+    public String toString() {
+        return "RemoveEntitiesPacket{" + super.toString() +
+                ", entityIDsList=" + Arrays.toString(this.entityIDsList.toArray()) +
+                "}";
+    }
+
+    @Override
+    public RemoveEntitiesPacket clone() {
+        RemoveEntitiesPacket removeEntitiesPacket = (RemoveEntitiesPacket) super.clone();
+        removeEntitiesPacket.entityIDsList = this.entityIDsList.clone();
+        return removeEntitiesPacket;
+    }
 }

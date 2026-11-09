@@ -15,19 +15,20 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job.listener;
 
-import com.experimentalidea.replaypacketcleaner.packet.listener.BlockActionPacketListener;
 import com.experimentalidea.replaypacketcleaner.packet.BlockActionPacket;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketHandler;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketListener;
 
 ///  Remove all Block Action packets.
-public class BlockActionRemover implements BlockActionPacketListener {
+public class BlockActionRemover implements PacketListener {
 
     public BlockActionRemover() {
 
     }
 
-    @Override
-    public void onBlockActionPacket(BlockActionPacket blockActionPacket) {
-        blockActionPacket.setWriteCanceled(true);
+    @PacketHandler(ignoreCancelled = true)
+    public void onBlockActionPacket(BlockActionPacket packet) {
+        packet.setWriteCanceled(true);
     }
 
 }

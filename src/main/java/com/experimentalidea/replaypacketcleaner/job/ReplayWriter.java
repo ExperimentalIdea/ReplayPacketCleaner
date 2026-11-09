@@ -15,6 +15,8 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job;
 
+import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
+
 import java.io.*;
 import java.util.Objects;
 
@@ -99,6 +101,18 @@ public class ReplayWriter implements Closeable, AutoCloseable, Flushable {
     public void writeByteArray(int[] arrayOfValues) throws IOException {
         for (int value : arrayOfValues) {
             this.writeByte(value);
+        }
+    }
+
+    public void writeBytes(ReplayReader reader, int count) throws IOException {
+        for (int i = 0; i < count; i++) {
+            this.writeByte(reader.readByte());
+        }
+    }
+
+    public void writeBuffer(PacketByteBuffer buffer) throws IOException {
+        while(buffer.remaining() > 0) {
+            this.writeByte(buffer.getUnsignedByte());
         }
     }
 

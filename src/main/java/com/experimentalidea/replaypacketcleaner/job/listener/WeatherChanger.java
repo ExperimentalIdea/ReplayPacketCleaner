@@ -15,70 +15,65 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job.listener;
 
+import com.experimentalidea.replaypacketcleaner.util.IntArrayList;
+import com.experimentalidea.replaypacketcleaner.job.PacketInserter;
 import com.experimentalidea.replaypacketcleaner.packet.*;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketHandler;
 import com.experimentalidea.replaypacketcleaner.packet.listener.*;
 import com.experimentalidea.replaypacketcleaner.protocol.EntityType;
+import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Objects;
 
-public class WeatherChanger implements GameEventPacketListener, SpawnEntityPacketListener, SpawnWeatherEntityPacketListener, RemoveEntitiesPacketListener, StartOfReplayPacketInserter {
+public class WeatherChanger implements PacketListener {
 
     /**
-     * Creates {@link GameEventPacketListener} / {@link StartOfReplayPacketInserter} that fixes the weather to a set state.
+     * Creates {@link PacketListener} that fixes the weather to a set state.
      * TODO: Need to implement feature to remove lighting strikes.
      *
-     * @param isRaining    Set if it should or should not be raining.
-     * @param rainLevel    The rain level. A value ranging from 0.0 to 1.0. Ignored if isRaining is false.
-     * @param thunderLevel The thunder level. A value ranging from 0.0 to 1.0. Ignored if isRaining is false.
+     * @param isRaining              Set if it should or should not be raining.
+     * @param rainLevel              The rain level. A value ranging from 0.0 to 1.0. Ignored if isRaining is false.
+     * @param thunderLevel           The thunder level. A value ranging from 0.0 to 1.0. Ignored if isRaining is false.
+     * @param removeLightningStrikes If true removed lightning bolts that appear in the replay.
      */
-    public WeatherChanger(boolean isRaining, float rainLevel, float thunderLevel, boolean removeLightingStrikes) {
-        if (rainLevel < 0.0F) {
-            rainLevel = 0.0F;
-        }
-        if (rainLevel > 1.0F) {
-            rainLevel = 1.0F;
-        }
-        if (thunderLevel < 0.0F) {
-            thunderLevel = 0.0F;
-        }
-        if (thunderLevel > 1.0F) {
-            thunderLevel = 1.0F;
-        }
-
+    public WeatherChanger(PacketInserter packetInserter, boolean isRaining, float rainLevel, float thunderLevel, boolean removeLightningStrikes) {
+        Objects.requireNonNull(packetInserter, "PacketInserter cannot be null");
+        this.packetInserter = packetInserter;
         this.isRaining = isRaining;
-        this.rainLevel = rainLevel;
-        this.thunderLevel = thunderLevel;
-        this.removeLightingStrikes = removeLightingStrikes;
+        this.rainLevel = Math.clamp(rainLevel, 0.0F, 1.0F);
+        this.thunderLevel = Math.clamp(thunderLevel, 0.0F, 1.0F);
+        ;
+        this.removeLightningStrikes = removeLightningStrikes;
     }
+
+    private final PacketInserter packetInserter;
 
     private final boolean isRaining;
     private final float rainLevel;
     private final float thunderLevel;
-    private final boolean removeLightingStrikes;
+    private final boolean removeLightningStrikes;
 
     // A list to track currently active lighting strike entities
-    private List<Integer> lightingStrikeEntityIDs = new ArrayList<Integer>(32);
+    private final IntArrayList lightningStrikeEntityIDs = new IntArrayList(32);
 
 
     // Set the weather state at the start of the replay.
-    @Override
-    public Packet[] insertPackets() {
+    @PacketHandler(limit = {PacketType.Play.LOGIN})
+    public void onLoginPacket(UnimplementedPacket packet) {
         if (this.isRaining) {
-            GameEventPacket beginRaining = new GameEventPacket(0, 0, GameEventPacket.GameEventType.BEGIN_RAINING, 0.0F);
-            GameEventPacket rainLevelChange = new GameEventPacket(0, 0, GameEventPacket.GameEventType.RAIN_LEVEL_CHANGE, this.rainLevel);
-            GameEventPacket thunderLevelChange = new GameEventPacket(0, 0, GameEventPacket.GameEventType.THUNDER_LEVEL_CHANGE, this.thunderLevel);
-            return new Packet[]{beginRaining, rainLevelChange, thunderLevelChange};
+            this.packetInserter.insertPacketNext(new GameEventPacket(0, 0, GameEventPacket.GameEventType.BEGIN_RAINING, 0.0F));
+            this.packetInserter.insertPacketNext(new GameEventPacket(0, 0, GameEventPacket.GameEventType.CHANGE_RAIN_LEVEL, this.rainLevel));
+            this.packetInserter.insertPacketNext(new GameEventPacket(0, 0, GameEventPacket.GameEventType.CHANGE_THUNDER_LEVEL, this.thunderLevel));
         }
-        return null;
     }
 
     // Delete all weather related game event packets
-    @Override
+    @PacketHandler
     public void onGameEventPacket(GameEventPacket gameEventPacket) {
         GameEventPacket.GameEventType event = gameEventPacket.getEventType();
         switch (event) {
-            case BEGIN_RAINING, THUNDER_LEVEL_CHANGE, END_RAINING, RAIN_LEVEL_CHANGE -> gameEventPacket.setWriteCanceled(true);
+            case BEGIN_RAINING, CHANGE_THUNDER_LEVEL, END_RAINING, CHANGE_RAIN_LEVEL ->
+                    gameEventPacket.setWriteCanceled(true);
 
             default -> {
                 // Do nothing.
@@ -87,44 +82,23 @@ public class WeatherChanger implements GameEventPacketListener, SpawnEntityPacke
     }
 
     // Remove lighting strikes
-    @Override
-    public void onSpawnEntityPacket(SpawnEntityPacket spawnEntityPacket) {
-        if (this.removeLightingStrikes) {
-            if (spawnEntityPacket.getEntityType() == EntityType.LIGHTNING_BOLT) {
-                this.lightingStrikeEntityIDs.add(spawnEntityPacket.getEntityID());
-                spawnEntityPacket.setWriteCanceled(true);
+    @PacketHandler(priority = PacketPriority.HIGHEST, ignoreCancelled = false)
+    public void onSpawnEntityPacket(SpawnEntityPacket packet) {
+        if (this.removeLightningStrikes) {
+            if (packet.getEntityType() == EntityType.LIGHTNING_BOLT) {
+                this.lightningStrikeEntityIDs.add(packet.getEntityID());
+                packet.setWriteCanceled(true);
             }
         }
     }
 
-    @Override
-    public void onSpawnWeatherEntityPacket(SpawnWeatherEntityPacket spawnWeatherEntityPacket) {
-        if (this.removeLightingStrikes) {
-            this.lightingStrikeEntityIDs.add(spawnWeatherEntityPacket.getEntityID());
-            spawnWeatherEntityPacket.setWriteCanceled(true);
-        }
-    }
-
-    // Lighting strikes that have already been removed don't need to be removed by the client.
-    @Override
-    public void onRemoveEntitiesPacket(RemoveEntitiesPacket removeEntitiesPacket) {
-        int[] entityIDs = removeEntitiesPacket.getEntityIDs();
-        for (int i = 0; i < entityIDs.length; ) {
-            if (this.lightingStrikeEntityIDs.remove(Integer.valueOf(entityIDs[i]))) {
-                // If a tracked entity id has been found, remove it from the array of entity ids.
-                int[] reducedEntityIDs = new int[entityIDs.length - 1];
-                int reducedIndex = 0;
-                for (int toCopy : entityIDs) {
-                    if (toCopy != entityIDs[i]) {
-                        reducedEntityIDs[reducedIndex++] = toCopy;
-                    }
-                }
-                removeEntitiesPacket.setEntityIDs(reducedEntityIDs);
-                entityIDs = reducedEntityIDs;
-
-            } else {
-                i++;
-            }
+    // Lightning strike entities that have already been removed don't need to be removed by the client.
+    @PacketHandler(priority = PacketPriority.MONITOR, ignoreCancelled = true)
+    public void onRemoveEntitiesPacket(RemoveEntitiesPacket packet) {
+        IntArrayList entityIDs = packet.getEntityIDs();
+        for (int i = 0; i < entityIDs.size(); i++) {
+            // If a tracked entity id is present it will be removed from the array of entity ids.
+            this.lightningStrikeEntityIDs.removeValue(entityIDs.get(i));
         }
     }
 

@@ -194,6 +194,14 @@ public class ReplayJob extends Job implements Runnable, Closeable {
             ZipEntry targetRecordingEntry = new ZipEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME);
             this.targetZipOutputStream.putNextEntry(targetRecordingEntry);
 
+            ParseReplayTask parseReplayTask =
+                    new ParseReplayTask(
+                            this,
+                            new ReplayReader(this.sourceZipFile.getInputStream(sourceRecordingEntry), this.asyncReads, true),
+                            this.sourceReplaySizeBytes,
+                            new ReplayWriter(this.targetZipOutputStream, this.asyncWrites, false),
+                            this.protocolDirectory.getProtocol(this.metadata.getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL)));
+
             // Create the listeners for manipulating replay packets
             List<PacketListener> packetListenerList = new ArrayList<PacketListener>();
             // TODO: Add & configure more packet listeners base on the provided configuration
@@ -213,20 +221,13 @@ public class ReplayJob extends Job implements Runnable, Closeable {
                 packetListenerList.add(new TimeChanger(this.configuration.getLong(Option.TIME_SET)));
             }
             if (this.configuration.getBoolean(Option.WEATHER_OVERRIDE)) {
-                packetListenerList.add(new WeatherChanger(this.configuration.getBoolean(Option.WEATHER_IS_RAINING), this.configuration.getFloat(Option.WEATHER_RAIN_LEVEL), this.configuration.getFloat(Option.WEATHER_THUNDER_LEVEL), this.configuration.getBoolean(Option.WEATHER_REMOVE_LIGHTING_STRIKES)));
+                packetListenerList.add(new WeatherChanger(parseReplayTask, this.configuration.getBoolean(Option.WEATHER_IS_RAINING), this.configuration.getFloat(Option.WEATHER_RAIN_LEVEL), this.configuration.getFloat(Option.WEATHER_THUNDER_LEVEL), this.configuration.getBoolean(Option.WEATHER_REMOVE_LIGHTING_STRIKES)));
             }
 
-            // Replay editing stage
-            ReplayManipulationTask replayManipulationTask =
-                    new ReplayManipulationTask(
-                            this,
-                            new ReplayReader(this.sourceZipFile.getInputStream(sourceRecordingEntry), this.asyncReads, true),
-                            this.sourceReplaySizeBytes,
-                            new ReplayWriter(this.targetZipOutputStream, this.asyncWrites, false),
-                            this.protocolDirectory.getProtocol(this.metadata.getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL)),
-                            packetListenerList.toArray(new PacketListener[0]));
+            parseReplayTask.registerPacketListeners(packetListenerList.toArray(new PacketListener[0]));
 
-            replayManipulationTask.run();
+            // Replay editing stage
+            parseReplayTask.run();
 
             this.targetZipOutputStream.closeEntry();
 

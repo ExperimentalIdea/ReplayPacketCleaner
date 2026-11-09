@@ -17,19 +17,21 @@ package com.experimentalidea.replaypacketcleaner.packet;
 
 import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
-/// A read-only representation of a Pickup Item Packet. Currently, I don't see a need to do anything with this packet outside deleting it.
-public class PickupItemPacket extends Packet {
+/// A representation of a Pickup Item Packet.
+public class PickupItemPacket extends EntityPacket {
 
     public PickupItemPacket(long packetIndex, int timestamp, int collectedEntityID, int collectorEntityID, int pickupItemCount) {
-        super(packetIndex, timestamp, PacketType.Play.PICKUP_ITEM);
+        super(packetIndex, timestamp, PacketType.Play.PICKUP_ITEM, collectorEntityID, false);
         this.collectedEntityID = collectedEntityID;
-        this.collectorEntityID = collectorEntityID;
         this.pickupItemCount = pickupItemCount;
     }
 
-    private final int collectedEntityID;
-    private final int collectorEntityID;
-    private final int pickupItemCount;
+    public PickupItemPacket() {
+        this(-1, -1, -1, -1, -1);
+    }
+
+    private int collectedEntityID;
+    private int pickupItemCount;
 
 
     /// Get the id of the entity being collected.
@@ -37,14 +39,38 @@ public class PickupItemPacket extends Packet {
         return this.collectedEntityID;
     }
 
+    public void setCollectedEntityID(int collectedEntityID) {
+        this.collectedEntityID = collectedEntityID;
+    }
+
     /// Get the id of the entity collecting the item.
+    /// Returns the same value as getEntityID
     public int getCollectorEntityID() {
-        return this.collectorEntityID;
+        return this.getEntityID();
+    }
+
+    /// Set the id of the entity collecting the other entity.
+    /// Same as setEntityID(...)
+    public void setCollectorEntityID(int collectorEntityID) {
+        this.setEntityID(collectorEntityID);
     }
 
     /// Get the number of items in the stack.
     public int getPickupItemCount() {
-        return pickupItemCount;
+        return this.pickupItemCount;
+    }
+
+    public void setPickupItemCount(int count) {
+        this.pickupItemCount = count;
+    }
+
+
+    @Override
+    public String toString() {
+        return "PickupItemPacket{" + super.toString() +
+                ", collectedEntityID=" + this.collectedEntityID +
+                ", pickupItemCount=" + this.pickupItemCount +
+                "}";
     }
 
 }

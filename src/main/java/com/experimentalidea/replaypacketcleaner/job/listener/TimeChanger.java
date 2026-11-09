@@ -15,13 +15,14 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job.listener;
 
-import com.experimentalidea.replaypacketcleaner.packet.listener.UpdateTimePacketListener;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketHandler;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketListener;
 import com.experimentalidea.replaypacketcleaner.packet.UpdateTimePacket;
 
-public class TimeChanger implements UpdateTimePacketListener {
+public class TimeChanger implements PacketListener {
 
     /**
-     * Creates a {@link UpdateTimePacketListener} that fixes the daylight cycle to a desired time.
+     * Creates a {@link PacketListener} that fixes the daylight cycle to a desired time.
      *
      * @param time The time of day in ticks ranging from 0 to 24000. A value outside this range will be rounded to the top or bottom of this range.
      */
@@ -38,7 +39,7 @@ public class TimeChanger implements UpdateTimePacketListener {
     private final long time;
 
 
-    @Override
+    @PacketHandler(ignoreCancelled = true)
     public void onUpdateTimePacket(UpdateTimePacket updateTimePacket) {
         for (UpdateTimePacket.Clock clock : updateTimePacket.getClocks()) {
             clock.setTime(this.time);

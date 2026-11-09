@@ -22,9 +22,13 @@ public class GameEventPacket extends Packet {
 
 
     public GameEventPacket(long packetIndex, int timestamp, GameEventType eventType, float value) {
-        super(packetIndex, timestamp, PacketType.Play.GAME_EVENT);
+        super(packetIndex, timestamp, PacketType.Play.GAME_EVENT, false);
         this.eventType = eventType;
         this.value = value;
+    }
+
+    public GameEventPacket() {
+        this(-1, -1, GameEventType.UNDEFINED, 0.0F);
     }
 
     private GameEventType eventType;
@@ -36,7 +40,7 @@ public class GameEventPacket extends Packet {
     }
 
     public void setEventType(GameEventType eventType) {
-        // todo: prevent setting unsupported event type in unsupported protocols? For now the packet just won't be written out if an invalid event type is set.
+        // todo: prevent setting unsupported event type in unsupported protocols?
         this.eventType = eventType;
     }
 
@@ -49,7 +53,18 @@ public class GameEventPacket extends Packet {
     }
 
 
+    @Override
+    public String toString() {
+        return "GameEventPacket{" + super.toString() +
+                ", eventType=" + this.eventType.name() +
+                ", value=" + this.value +
+                "}";
+    }
+
+
     public static enum GameEventType {
+
+        UNDEFINED,
 
         /// Displays bed missing or obstructed message. Float value is ignored.
         NO_RESPAWN_BLOCK_AVAILABLE,
@@ -85,13 +100,19 @@ public class GameEventPacket extends Packet {
         DEMO_EVENT,
 
         /// A player is hit by an arrow. Float value is ignored
-        ARROW_HIT_PLAYER,
+        PLAY_ARROW_HIT_SOUND,
 
         /// Float value range from 0 to 1
-        RAIN_LEVEL_CHANGE,
+        CHANGE_RAIN_LEVEL,
 
         /// Float value from 0 to 1
-        THUNDER_LEVEL_CHANGE,
+        CHANGE_THUNDER_LEVEL,
+
+        /// The current (sky) darkness value. Float value from 0 to 1. (0 brightest, 1 darkest)
+        FADE_VALUE,
+
+        /// Time in ticks for the skp to fade.
+        FADE_TIME,
 
         /// Float value is ignored
         PLAY_PUFFERFISH_STING_SOUND,
@@ -103,14 +124,14 @@ public class GameEventPacket extends Packet {
          * <p> 0: Enable respawn screen,
          * <p> 1: Immediately respawn
          */
-        ENABLE_RESPAWN_SCREEN,
+        TOGGLE_RESPAWN_SCREEN,
 
         /**
          * <p> 0: Disable limited crafting,
          * <p> 1: Enable limited crafting
          * <p> Note: This is unsupported in protocol versions 763 (1.20.0/1) and older.
          */
-        LIMITED_CRAFTING,
+        TOGGLE_LIMITED_CRAFTING,
 
         /// Float value is ignored
         /// Note: This is unsupported in protocol versions 764 (1.20.2) and older.

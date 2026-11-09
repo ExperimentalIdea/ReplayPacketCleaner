@@ -15,40 +15,54 @@
  * */
 package com.experimentalidea.replaypacketcleaner.packet;
 
+import com.experimentalidea.replaypacketcleaner.util.IntArrayList;
 import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
+import java.util.Arrays;
+
 /// A representation of a Set Passengers Packet.
-public class SetPassengersPacket extends Packet {
+/// For 1.8 & 1.7 this packet object will be used to represent LINK ENTITIES type packets that are for setting an entity riding another (Leashing entities will still be handled by the Link Entities packet object in 1.8 & 1.7).
+public class SetPassengersPacket extends EntityPacket {
 
     public SetPassengersPacket(long packetIndex, int timestamp, int entityID, int[] passengerEntityIDs) {
-        super(packetIndex, timestamp, PacketType.Play.SET_PASSENGERS);
-        this.entityID = entityID;
-        this.passengerEntityIDs = passengerEntityIDs;
+        super(packetIndex, timestamp, PacketType.Play.SET_PASSENGERS, entityID, false);
+        this.passengerEntityIDs = new IntArrayList(8);
+        this.passengerEntityIDs.addAll(passengerEntityIDs);
     }
 
-    private int entityID;
-    private int[] passengerEntityIDs;
-
-
-    public int getEntityID() {
-        return this.entityID;
+    public SetPassengersPacket() {
+        this(-1, -1, -1, new int[0]);
     }
 
-    public void setEntityID(int entityID) {
-        this.entityID = entityID;
-    }
+    private IntArrayList passengerEntityIDs;
+
 
     ///  Returns the underlying int[] of entity ids
-    public int[] getPassengerEntityIDs() {
+    public IntArrayList getPassengerEntityIDs() {
         return this.passengerEntityIDs;
     }
 
     ///  Replace the underlying int[] of passenger entity ids with a new one. Provided int[] must not be null.
-    public void setPassengerIDs(int[] passengerEntityIDs) {
+    public void setPassengerIDs(IntArrayList passengerEntityIDs) {
         if (passengerEntityIDs == null) {
-            throw new IllegalArgumentException("array passengerEntityIDs cannot be null");
+            throw new IllegalArgumentException("IntArrayList of passengerEntityIDs cannot be null");
         }
         this.passengerEntityIDs = passengerEntityIDs;
+    }
+
+
+    @Override
+    public String toString() {
+        return "SetPassengersPacket{" + super.toString() +
+                ", passengerEntityIDs=" + Arrays.toString(this.passengerEntityIDs.toArray()) +
+                "}";
+    }
+
+    @Override
+    public SetPassengersPacket clone() {
+        SetPassengersPacket setPassengersPacket = (SetPassengersPacket) super.clone();
+        setPassengersPacket.passengerEntityIDs = this.passengerEntityIDs.clone();
+        return setPassengersPacket;
     }
 
 }

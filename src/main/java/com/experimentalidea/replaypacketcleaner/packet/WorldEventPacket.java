@@ -17,11 +17,11 @@ package com.experimentalidea.replaypacketcleaner.packet;
 
 import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
-/// A read-only representation of a World Event Packet. Currently, I don't see a need to do anything with this packet outside deleting it.
-public class WorldEventPacket extends Packet {
+/// A representation of a World Event Packet.
+public class WorldEventPacket extends Packet implements Position {
 
     public WorldEventPacket(long packetIndex, int timestamp, int eventID, int positionX, int positionY, int positionZ, int data, boolean relativeVolumeDisabled) {
-        super(packetIndex, timestamp, PacketType.Play.WORLD_EVENT);
+        super(packetIndex, timestamp, PacketType.Play.WORLD_EVENT, false);
         this.eventID = eventID;
         this.positionX = positionX;
         this.positionY = positionY;
@@ -30,10 +30,14 @@ public class WorldEventPacket extends Packet {
         this.disableRelativeVolume = relativeVolumeDisabled;
     }
 
-    private final int eventID;
-    private final int positionX, positionY, positionZ;
-    private final int data;
-    private final boolean disableRelativeVolume;
+    public WorldEventPacket() {
+        this(-1, -1, -1, -1, -1, -1, -1, false);
+    }
+
+    private int eventID;
+    private int positionX, positionY, positionZ;
+    private int data;
+    private boolean disableRelativeVolume;
 
 
     /// An EventID less than 1500 is for sounds, greater than or equal to 1500 is for particles.
@@ -42,16 +46,35 @@ public class WorldEventPacket extends Packet {
         return this.eventID;
     }
 
+    public void setEventID(int eventID) {
+        this.eventID = eventID;
+    }
+
     public int getPositionX() {
         return this.positionX;
+    }
+
+    @Override
+    public void setPositionX(int x) {
+        this.positionX = x;
     }
 
     public int getPositionY() {
         return this.positionY;
     }
 
+    @Override
+    public void setPositionY(int y) {
+        this.positionY = y;
+    }
+
     public int getPositionZ() {
         return this.positionZ;
+    }
+
+    @Override
+    public void setPositionZ(int z) {
+        this.positionZ = z;
     }
 
     /// Data dependent on the type of event
@@ -59,8 +82,29 @@ public class WorldEventPacket extends Packet {
         return this.data;
     }
 
+    public void setData(int data) {
+        this.data = data;
+    }
+
     public boolean isRelativeVolumeDisabled() {
         return this.disableRelativeVolume;
+    }
+
+    public void setRelativeVolumeDisabled(boolean value) {
+        this.disableRelativeVolume = value;
+    }
+
+
+    @Override
+    public String toString() {
+        return "WorldEventPacket{" + super.toString() +
+                ", eventID=" + this.eventID +
+                ", positionX=" + this.positionX +
+                ", positionY=" + this.positionY +
+                ", positionZ=" + this.positionZ +
+                ", data=" + this.data +
+                ", disableRelativeVolume=" + this.disableRelativeVolume +
+                "}";
     }
 
 }

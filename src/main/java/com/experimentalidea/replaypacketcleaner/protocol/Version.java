@@ -18,6 +18,37 @@ package com.experimentalidea.replaypacketcleaner.protocol;
 public class Version {
 
 
+    public static final int MC_1_7_2 = 4;
+    public static final int MC_1_7_4 = 4;
+    public static final int MC_1_7_5 = 4;
+    public static final int MC_1_7_6 = 5;
+    public static final int MC_1_7_7 = 5;
+    public static final int MC_1_7_8 = 5;
+    public static final int MC_1_7_9 = 5;
+    public static final int MC_1_7_10 = 5;
+    public static final int MC_1_8_1 = 47;
+    public static final int MC_1_8_2 = 47;
+    public static final int MC_1_8_3 = 47;
+    public static final int MC_1_8_4 = 47;
+    public static final int MC_1_8_5 = 47;
+    public static final int MC_1_8_6 = 47;
+    public static final int MC_1_8_7 = 47;
+    public static final int MC_1_8_8 = 47;
+    public static final int MC_1_8_9 = 47;
+    public static final int MC_1_9_0 = 107;
+    public static final int MC_1_9_1 = 108;
+    public static final int MC_1_9_2 = 109;
+    public static final int MC_1_9_3 = 110;
+    public static final int MC_1_9_4 = 110;
+    public static final int MC_1_10_0 = 210;
+    public static final int MC_1_10_1 = 210;
+    public static final int MC_1_10_2 = 210;
+    public static final int MC_1_11_0 = 315;
+    public static final int MC_1_11_1 = 316;
+    public static final int MC_1_11_2 = 316;
+    public static final int MC_1_12_0 = 335;
+    public static final int MC_1_12_1 = 339;
+    public static final int MC_1_12_2 = 340;
     public static final int MC_1_13_0 = 393;
     public static final int MC_1_13_1 = 401;
     public static final int MC_1_13_2 = 404;

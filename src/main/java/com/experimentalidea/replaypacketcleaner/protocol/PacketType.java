@@ -15,6 +15,13 @@
  * */
 package com.experimentalidea.replaypacketcleaner.protocol;
 
+import com.experimentalidea.replaypacketcleaner.packet.Packet;
+import com.experimentalidea.replaypacketcleaner.packet.UnimplementedEntityPacket;
+import com.experimentalidea.replaypacketcleaner.packet.UnimplementedPacket;
+import com.experimentalidea.replaypacketcleaner.packet.process.*;
+
+import java.util.EnumMap;
+
 /**
  * Contains enum classes for representing all clientbound packet types for the Login, Configuration, and Play connection states.
  * <p>
@@ -2036,6 +2043,7 @@ public interface PacketType {
 
         private final TypeMetadata<Play> metadata;
 
+
         @Override
         public ProtocolState getProtocolState() {
             return ProtocolState.PLAY;
@@ -2044,6 +2052,63 @@ public interface PacketType {
         @Override
         public TypeMetadata<Play> getMetadata() {
             return this.metadata;
+        }
+
+        /// Create the packet processors required to edit a replay for a specific version.
+        public static EnumMap<Play, PacketProcessor> createPacketProcessors(Protocol protocol) {
+            int protocolVersion = protocol.getProtocolVersion();
+
+            EnumMap<Play, PacketProcessor> packetProcessors = new EnumMap<>(Play.class);
+
+            // Unimplemented packet processors
+            UnimplementedPacketProcessor unimplementedPacketProcessor = UnimplementedPacketProcessor.create();
+            for (Play packetType : Play.values()) {
+                packetProcessors.put(packetType, unimplementedPacketProcessor);
+            }
+
+            // Unimplemented entity packet processors
+            UnimplementedEntityPacketProcessor unimplementedEntityPacketProcessor = UnimplementedEntityPacketProcessor.create();
+            packetProcessors.put(Play.UPDATE_ENTITY_POSITION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.UPDATE_ENTITY_POSITION_AND_ROTATION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.UPDATE_ENTITY_ROTATION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.UPDATE_ATTRIBUTES, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.TELEPORT_ENTITY, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.SYNCHRONIZE_VEHICLE_POSITION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.MOVE_MINECART_ALONG_TRACK, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.SET_HEAD_ROTATION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.SET_EQUIPMENT, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.SET_ENTITY_METADATA, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.SET_ENTITY_VELOCITY, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.REMOVE_ENTITY_EFFECT, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.PROJECTILE_POWER, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.HURT_ANIMATION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.ENTITY_MOVEMENT, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.SWING_ANIMATION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.ENTITY_ANIMATION, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.ENTITY_EFFECT, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.ENTITY_EVENT, unimplementedEntityPacketProcessor);
+            packetProcessors.put(Play.DAMAGE_EVENT, unimplementedEntityPacketProcessor);
+
+            // Implemented packet processors
+            packetProcessors.put(Play.UPDATE_TIME, UpdateTimePacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.GAME_EVENT, GameEventPacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.LINK_ENTITIES, LinkEntitiesPacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.PICKUP_ITEM, PickupItemPacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.REMOVE_ENTITIES, RemoveEntitiesPacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.WORLD_EVENT, WorldEventPacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.SET_PASSENGERS, SetPassengersPacketProcessor.create(protocolVersion));
+            packetProcessors.put(Play.BLOCK_ACTION, BlockActionPacketProcessor.create(protocol));
+
+            // Implemented entity packet processors
+            SpawnEntityPacketProcessor spawnEntityPacketProcessor = SpawnEntityPacketProcessor.create(protocol);
+            packetProcessors.put(Play.SPAWN_ENTITY, spawnEntityPacketProcessor);
+            packetProcessors.put(Play.SPAWN_PLAYER, spawnEntityPacketProcessor);
+            packetProcessors.put(Play.SPAWN_PAINTING, spawnEntityPacketProcessor);
+            packetProcessors.put(Play.SPAWN_LIVING_ENTITY, spawnEntityPacketProcessor);
+            packetProcessors.put(Play.SPAWN_EXPERIENCE_ORB, spawnEntityPacketProcessor);
+            packetProcessors.put(Play.SPAWN_WEATHER_ENTITY, spawnEntityPacketProcessor);
+
+            return packetProcessors;
         }
 
     }

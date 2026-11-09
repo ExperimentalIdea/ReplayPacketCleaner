@@ -15,25 +15,26 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job.listener;
 
-import com.experimentalidea.replaypacketcleaner.packet.listener.ParticlePacketListener;
-import com.experimentalidea.replaypacketcleaner.packet.listener.WorldEventPacketListener;
-import com.experimentalidea.replaypacketcleaner.packet.ParticlePacket;
+import com.experimentalidea.replaypacketcleaner.packet.UnimplementedPacket;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketListener;
 import com.experimentalidea.replaypacketcleaner.packet.WorldEventPacket;
+import com.experimentalidea.replaypacketcleaner.packet.listener.PacketHandler;
+import com.experimentalidea.replaypacketcleaner.protocol.PacketType;
 
 /// Removes most particle effects
-public class ParticleRemover implements ParticlePacketListener, WorldEventPacketListener {
+public class ParticleRemover implements PacketListener {
 
     public ParticleRemover() {
 
     }
 
 
-    @Override
-    public void onParticlePacket(ParticlePacket particlePacket) {
-        particlePacket.setWriteCanceled(true);
+    @PacketHandler(limit = {PacketType.Play.PARTICLE})
+    public void onParticlePacket(UnimplementedPacket packet) {
+        packet.setWriteCanceled(true);
     }
 
-    @Override
+    @PacketHandler
     public void onWorldEventPacket(WorldEventPacket worldEventPacket) {
         if (worldEventPacket.getEventID() >= 1500) { // Appears values 3000+ may be particle & sound? Will have to look into that later...
             worldEventPacket.setWriteCanceled(true);
