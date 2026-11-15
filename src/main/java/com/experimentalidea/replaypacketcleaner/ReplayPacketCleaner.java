@@ -19,7 +19,6 @@ import com.experimentalidea.replaypacketcleaner.gui.MainWindow;
 import com.experimentalidea.replaypacketcleaner.job.Job;
 import com.experimentalidea.replaypacketcleaner.job.Replay;
 import com.experimentalidea.replaypacketcleaner.job.ReplayJob;
-import com.experimentalidea.replaypacketcleaner.job.ReplayTestJob;
 import com.experimentalidea.replaypacketcleaner.protocol.ProtocolDirectory;
 
 import javax.swing.*;
@@ -355,7 +354,7 @@ public class ReplayPacketCleaner {
         return job;
     }
 
-    // todo: implement a better way of handling test jobs
+    // todo: implement a better way of submitting test jobs
     public Job submitReplayTestJob(Replay replay) {
         Objects.requireNonNull(replay.getConfiguration(), "Replay object doesn't have a configuration set");
         Objects.requireNonNull(replay.getExportDirectory(), "Replay object doesn't have an Export Directory set");
@@ -363,14 +362,15 @@ public class ReplayPacketCleaner {
             throw new IllegalStateException("Could not submit job " + replay.getUUID() + " for " + replay.getName() + ": Job by this UUID is already submitted.");
         }
 
-        ReplayJob job = new ReplayTestJob(
+        ReplayJob job = new ReplayJob(
                 this.jobCounter.getAndIncrement(),
                 replay,
                 new File(this.tempDirectory, replay.getUUID().toString()),
                 replay.getExportDirectory(),
                 this.protocolDirectory,
                 this.asyncReads,
-                this.asyncWrites);
+                this.asyncWrites,
+                true);
 
         this.jobs.put(job.getUUID(), job);
         this.jobPreprocessingQueue.add(job);

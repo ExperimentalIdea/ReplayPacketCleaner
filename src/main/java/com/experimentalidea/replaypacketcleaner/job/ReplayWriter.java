@@ -15,9 +15,13 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job;
 
+import com.experimentalidea.replaypacketcleaner.util.AsyncBufferedOutputStream;
 import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
 
 import java.io.*;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Objects;
 
 public class ReplayWriter implements Closeable, AutoCloseable, Flushable {
@@ -42,25 +46,41 @@ public class ReplayWriter implements Closeable, AutoCloseable, Flushable {
         Objects.requireNonNull(outputStream, "outputStream cannot be null");
 
         if (async) {
-            outputStream = new AsyncBufferedOutputStream(outputStream, 3, 65536);
+            if (closeable) {
+                this.outputStream = new AsyncBufferedOutputStream(outputStream, 3, 65536);
+            } else {
+                this.outputStream = new AsyncBufferedOutputStream(outputStream, 3, 65536) {
+                    @Override
+                    public void close() throws IOException {
+                        flush();
+                        // do nothing - we don't want the underlying output stream to be closed in this case
+                    }
+                };
+            }
         } else {
-            outputStream = new BufferedOutputStream(outputStream, 65536);
-        }
-
-        if (closeable) {
-            this.outputStream = new DataOutputStream(outputStream);
-        } else {
-            this.outputStream = new DataOutputStream(outputStream) {
-                @Override
-                public void close() throws IOException {
-                    flush();
-                    // do nothing - we don't want the underlying output stream to be closed in this case
-                }
-            };
+            if (closeable) {
+                this.outputStream = new BufferedOutputStream(outputStream, 65536);
+            } else {
+                this.outputStream = new BufferedOutputStream(outputStream, 65536) {
+                    @Override
+                    public void close() throws IOException {
+                        flush();
+                        // do nothing - we don't want the underlying output stream to be closed in this case
+                    }
+                };
+            }
         }
     }
 
-    private final DataOutputStream outputStream;
+    private static final VarHandle SHORT_HANDLE = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle INT_HANDLE = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle LONG_HANDLE = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle FLOAT_HANDLE = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle DOUBLE_HANDLE = MethodHandles.byteArrayViewVarHandle(double[].class, ByteOrder.BIG_ENDIAN);
+
+
+    private final OutputStream outputStream;
+    private final byte[] scratch = new byte[8];
     private long bytesWritten = 0;
 
 
@@ -92,88 +112,100 @@ public class ReplayWriter implements Closeable, AutoCloseable, Flushable {
         }
     }
 
-
-    public void writeByte(int value) throws IOException {
+    public void writeByte(byte value) throws IOException {
         this.bytesWritten++;
-        this.outputStream.write(value & 0xff);
+        this.outputStream.write(value);
     }
 
-    public void writeByteArray(int[] arrayOfValues) throws IOException {
-        for (int value : arrayOfValues) {
-            this.writeByte(value);
+    public void writeUnsignedByte(int value) throws IOException {
+        this.bytesWritten++;
+        this.outputStream.write(value);
+    }
+
+    public void writeByteArray(int[] values) throws IOException {
+        for (int i = 0; i < values.length; i++) {
+            this.writeUnsignedByte(values[i]);
         }
     }
 
     public void writeBytes(ReplayReader reader, int count) throws IOException {
         for (int i = 0; i < count; i++) {
-            this.writeByte(reader.readByte());
+            this.writeUnsignedByte(reader.readUnsignedByte());
         }
     }
 
+    public void writeBytes(byte[] bytes, int offset, int length) throws IOException {
+        this.bytesWritten += length;
+        this.outputStream.write(bytes, offset, length);
+    }
+
     public void writeBuffer(PacketByteBuffer buffer) throws IOException {
-        while(buffer.remaining() > 0) {
-            this.writeByte(buffer.getUnsignedByte());
+        while (buffer.remaining() > 0) {
+            this.writeUnsignedByte(buffer.getUnsignedByte());
         }
     }
 
     public void writeShort(short value) throws IOException {
-        this.bytesWritten += 2;
-        this.outputStream.writeShort(value);
+        SHORT_HANDLE.set(this.scratch, 0, value);
+        this.writeBytes(this.scratch, 0, Short.BYTES);
     }
 
     public void writeInt(int value) throws IOException {
-        this.bytesWritten += 4;
-        this.outputStream.writeInt(value);
+        INT_HANDLE.set(this.scratch, 0, value);
+        this.writeBytes(this.scratch, 0, Integer.BYTES);
     }
 
     public void writeLong(long value) throws IOException {
-        this.bytesWritten += 8;
-        this.outputStream.writeLong(value);
+        LONG_HANDLE.set(this.scratch, 0, value);
+        this.writeBytes(this.scratch, 0, Long.BYTES);
     }
 
     // copy/pasted from the wiki
     public void writeVarInt(int value) throws IOException {
+        int lenght = 0;
         while (true) {
             if ((value & ~0x7F) == 0) {
-                this.writeByte(value);
-                return;
+                this.scratch[lenght++] = (byte) value;
+                break;
             }
 
-            this.writeByte((value & 0x7F) | 0x80);
+            this.scratch[lenght++] = (byte) ((value & 0x7F) | 0x80);
 
             // Note: >>> means that the sign bit is shifted with the rest of the number rather than being left alone
             value >>>= 7;
         }
+        this.writeBytes(this.scratch, 0, lenght);
     }
 
     // copy/pasted from the wiki
     public void writeVarLong(long value) throws IOException {
+        int lenght = 0;
         while (true) {
             if ((value & ~((long) 0x7F)) == 0) {
-                this.writeByte((int) value);
-                return;
+                this.scratch[lenght++] = (byte) value;
+                break;
             }
 
-            this.writeByte((int) ((value & 0x7F) | 0x80));
+            this.scratch[lenght++] = (byte) ((value & 0x7F) | 0x80);
 
             // Note: >>> means that the sign bit is shifted with the rest of the number rather than being left alone
             value >>>= 7;
         }
+        this.writeBytes(this.scratch, 0, lenght);
     }
 
     public void writeFloat(float value) throws IOException {
-        this.bytesWritten += 4;
-        this.outputStream.writeFloat(value);
+        FLOAT_HANDLE.set(this.scratch, 0, value);
+        this.writeBytes(this.scratch, 0, Float.BYTES);
     }
 
     public void writeDouble(double value) throws IOException {
-        this.bytesWritten += 8;
-        this.outputStream.writeDouble(value);
+        DOUBLE_HANDLE.set(this.scratch, 0, value);
+        this.writeBytes(this.scratch, 0, Double.BYTES);
     }
 
     public void writeBoolean(boolean value) throws IOException {
-        this.bytesWritten++;
-        this.outputStream.writeBoolean(value);
+        this.writeUnsignedByte(value ? 1 : 0);
     }
 
     /**

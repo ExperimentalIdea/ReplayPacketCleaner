@@ -38,8 +38,10 @@ build/
 .DS_Store
 
 ### User Added ###
-/profile.jfr
+/profile-noasync.jfr
 /err_profile.jfr.txt
 /err_profile.jfr
 /.profileconfig.json
 /out/
+/.idea/doNotAskNotifications.xml
+/profile.jfr

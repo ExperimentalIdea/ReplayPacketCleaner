@@ -303,7 +303,7 @@ public class ParseReplayTask implements Runnable, PacketInserter {
     private void fillBuffer(PacketByteBuffer buffer, int dataSize) throws IOException {
         buffer.clear();
         for (int i = 0; i < dataSize; i++) {
-            buffer.putUnsignedByte(this.reader.readByte());
+            buffer.putUnsignedByte(this.reader.readUnsignedByte());
         }
         buffer.flip();
     }

@@ -15,7 +15,13 @@
  * */
 package com.experimentalidea.replaypacketcleaner.job;
 
+import com.experimentalidea.replaypacketcleaner.util.AsyncBufferedInputStream;
+import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
+
 import java.io.*;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Objects;
 
 public class ReplayReader implements Closeable, AutoCloseable {
@@ -39,28 +45,43 @@ public class ReplayReader implements Closeable, AutoCloseable {
         Objects.requireNonNull(inputStream, "inputStream cannot be null");
 
         if (async) {
-            inputStream = new AsyncBufferedInputStream(inputStream, 3, 65536);
+            if (closeable) {
+                this.inputStream = new AsyncBufferedInputStream(inputStream, 3, 65536);
+            } else {
+                this.inputStream = new AsyncBufferedInputStream(inputStream, 3, 65536) {
+                    @Override
+                    public void close() throws IOException {
+                        // do nothing - we don't want the underlying input stream to be closed in this case
+                    }
+                };
+            }
         } else {
-            inputStream = new BufferedInputStream(inputStream, 65536);
-        }
-
-        if (closeable) {
-            this.inputStream = new DataInputStream(inputStream);
-        } else {
-            this.inputStream = new DataInputStream(inputStream) {
-                @Override
-                public void close() throws IOException {
-                    // do nothing - we don't want the underlying input stream to be closed in this case
-                }
-            };
+            if (closeable) {
+                this.inputStream = new BufferedInputStream(inputStream, 65536);
+            } else {
+                this.inputStream = new BufferedInputStream(inputStream, 65536) {
+                    @Override
+                    public void close() throws IOException {
+                        // do nothing - we don't want the underlying input stream to be closed in this case
+                    }
+                };
+            }
         }
     }
 
-    private final DataInputStream inputStream;
+    private static final VarHandle SHORT_HANDLE = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle INT_HANDLE = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle LONG_HANDLE = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle FLOAT_HANDLE = MethodHandles.byteArrayViewVarHandle(float[].class, ByteOrder.BIG_ENDIAN);
+    private static final VarHandle DOUBLE_HANDLE = MethodHandles.byteArrayViewVarHandle(double[].class, ByteOrder.BIG_ENDIAN);
+
+
+    private final InputStream inputStream;
+    private final byte[] scratch = new byte[8];
     private long bytesRead = 0;
 
 
-    public int readByte() throws IOException {
+    public int readUnsignedByte() throws IOException {
         int byteRead = this.inputStream.read();
         // Initially implemented the end of input stream check using inputStream.available() == 0,
         // but when profiling I found out that 30% of the total execution time for a job was being burned on this single check.
@@ -74,27 +95,61 @@ public class ReplayReader implements Closeable, AutoCloseable {
         return byteRead & 0xff;
     }
 
+    public byte readByte() throws IOException {
+        return (byte) this.readUnsignedByte();
+    }
+
     public int[] readByteArray(int size) throws IOException {
         int[] arrayOfBytes = new int[size];
         for (int i = 0; i < size; i++) {
-            arrayOfBytes[i] = this.readByte();
+            arrayOfBytes[i] = this.readUnsignedByte();
         }
         return arrayOfBytes;
     }
 
+    public void readBytes(byte[] bytes, int offset, int length) throws IOException {
+        this.bytesRead += length;
+        int count = this.inputStream.read(bytes, offset, length);
+        if (count == length) {
+            return;
+        }
+
+        this.continueReadingBytes(bytes, count, length);
+    }
+
+    public void readBuffer(PacketByteBuffer buffer, int length) throws IOException {
+        for(int i = 0; i < length; i++) {
+            buffer.putByte(this.readByte());
+        }
+    }
+
+    private void continueReadingBytes(byte[] bytes, int initialRead, int length) throws IOException {
+        if (initialRead < 0) {
+            throw new EOFException();
+        }
+        int total = initialRead;
+        while (total < length) {
+            int count = this.inputStream.read(bytes, total, length - total);
+            if (count < 0) {
+                throw new EOFException();
+            }
+            total += count;
+        }
+    }
+
     public short readShort() throws IOException {
-        this.bytesRead += 2;
-        return this.inputStream.readShort();
+        this.readBytes(this.scratch, 0, Short.BYTES);
+        return (short) SHORT_HANDLE.get(this.scratch, 0);
     }
 
     public int readInt() throws IOException {
-        this.bytesRead += 4;
-        return this.inputStream.readInt();
+        this.readBytes(this.scratch, 0, Integer.BYTES);
+        return (int) INT_HANDLE.get(this.scratch, 0);
     }
 
     public long readLong() throws IOException {
-        this.bytesRead += 8;
-        return this.inputStream.readLong();
+        this.readBytes(this.scratch, 0, Long.BYTES);
+        return (long) LONG_HANDLE.get(this.scratch, 0);
     }
 
     // copy/pasted from the wiki
@@ -104,7 +159,7 @@ public class ReplayReader implements Closeable, AutoCloseable {
         byte currentByte;
 
         while (true) {
-            currentByte = (byte) this.readByte();
+            currentByte = this.readByte();
             value |= (currentByte & 0x7F) << position;
 
             if ((currentByte & 0x80) == 0) break;
@@ -124,7 +179,7 @@ public class ReplayReader implements Closeable, AutoCloseable {
         byte currentByte;
 
         while (true) {
-            currentByte = (byte) this.readByte();
+            currentByte = this.readByte();
             value |= (long) (currentByte & 0x7F) << position;
 
             if ((currentByte & 0x80) == 0) break;
@@ -138,18 +193,17 @@ public class ReplayReader implements Closeable, AutoCloseable {
     }
 
     public float readFloat() throws IOException {
-        this.bytesRead += 4;
-        return this.inputStream.readFloat();
+        this.readBytes(this.scratch, 0, Float.BYTES);
+        return (float) FLOAT_HANDLE.get(this.scratch, 0);
     }
 
     public double readDouble() throws IOException {
-        this.bytesRead += 8;
-        return this.inputStream.readDouble();
+        this.readBytes(this.scratch, 0, Double.BYTES);
+        return (double) DOUBLE_HANDLE.get(this.scratch, 0);
     }
 
     public boolean readBoolean() throws IOException {
-        this.bytesRead += 1;
-        return this.inputStream.readBoolean();
+        return this.readUnsignedByte() != 0;
     }
 
     /**
@@ -166,8 +220,8 @@ public class ReplayReader implements Closeable, AutoCloseable {
         return this.inputStream.available();
     }
 
-    public int skip(int i) throws IOException {
-        int skipped = this.inputStream.skipBytes(i);
+    public long skip(long n) throws IOException {
+        long skipped = this.inputStream.skip(n);
         this.bytesRead += skipped;
         return skipped;
     }

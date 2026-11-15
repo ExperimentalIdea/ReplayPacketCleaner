@@ -20,6 +20,7 @@ import com.experimentalidea.replaypacketcleaner.packet.Position;
 import com.experimentalidea.replaypacketcleaner.packet.Velocity;
 
 import java.nio.BufferOverflowException;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
@@ -119,6 +120,23 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
     public void putByte(byte value) {
         this.ensureCapacity(1);
         this.buffer.put(value);
+    }
+
+    public byte[] getByteArray(int numberOfBytes) {
+        if (numberOfBytes > this.buffer.remaining()) {
+            throw new BufferUnderflowException();
+        }
+        byte[] bytes = new byte[numberOfBytes];
+        for (int i = 0; i < numberOfBytes; i++) {
+            bytes[i] = this.buffer.get();
+        }
+        return bytes;
+    }
+
+    public void putByteArray(byte[] values) {
+        for (int i = 0; i < values.length; i++) {
+            this.buffer.put(values[i]);
+        }
     }
 
     @Override
@@ -427,6 +445,31 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
                 this.putVarInt((int) (scaleFactor >> 2L));
             }
         }
+    }
+
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        PacketByteBuffer that = (PacketByteBuffer) o;
+        if (this.buffer.remaining() != that.buffer.remaining()) {
+            return false;
+        }
+        if (this.buffer.position() != that.buffer.position()) {
+            return false;
+        }
+
+        for (int i = this.buffer.position(); i < this.buffer.limit(); i++) {
+            if (this.buffer.get(i) != that.buffer.get(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
 

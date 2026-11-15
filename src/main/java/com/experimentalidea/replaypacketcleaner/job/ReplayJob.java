@@ -20,7 +20,8 @@ import com.experimentalidea.replaypacketcleaner.config.Configuration;
 import com.experimentalidea.replaypacketcleaner.config.Option;
 import com.experimentalidea.replaypacketcleaner.job.listener.*;
 import com.experimentalidea.replaypacketcleaner.packet.listener.PacketListener;
-import com.experimentalidea.replaypacketcleaner.protocol.ProtocolDirectory;
+import com.experimentalidea.replaypacketcleaner.protocol.*;
+import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
 
 import java.io.*;
 import java.nio.file.*;
@@ -36,7 +37,7 @@ public class ReplayJob extends Job implements Runnable, Closeable {
      * workingDir should be an uuid, as a collision is effectively impossible.
      * workingDir is deleted when the task completes
      */
-    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, File exportDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites) {
+    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, File exportDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites, boolean testFlag) {
         super(jobNumber, replay);
 
         this.sourceFile = replay.getSourceFile();
@@ -52,8 +53,18 @@ public class ReplayJob extends Job implements Runnable, Closeable {
         this.protocolDirectory = protocolDirectory;
         this.asyncReads = asyncReads;
         this.asyncWrites = asyncWrites;
+
+        this.testFlag = testFlag;
     }
 
+    /**
+     * NOTE: if source file is located inside the workingDir, it will be deleted when task is done executing.
+     * workingDir should be an uuid, as a collision is effectively impossible.
+     * workingDir is deleted when the task completes
+     */
+    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, File exportDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites) {
+        this(jobNumber, replay, workingTmpDir, exportDir, protocolDirectory, asyncReads, asyncWrites, false);
+    }
 
     private static final Object TARGET_FILE_MOVE_LOCK = new Object();
 
@@ -65,14 +76,13 @@ public class ReplayJob extends Job implements Runnable, Closeable {
     private final Configuration<Option> configuration;
     private final boolean asyncReads;
     private final boolean asyncWrites;
+    private final boolean testFlag;
 
     private volatile boolean prepared = false;
     private volatile boolean started = false;
     private final AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
-    private ReplayMetadata metadata = null;
     private ZipFile sourceZipFile = null;
-    private long sourceReplaySizeBytes = 0;
 
     private ZipOutputStream targetZipOutputStream = null;
 
@@ -137,6 +147,7 @@ public class ReplayJob extends Job implements Runnable, Closeable {
         }
     }
 
+
     @Override
     public void run() {
         if (this.started) {
@@ -164,22 +175,16 @@ public class ReplayJob extends Job implements Runnable, Closeable {
 
             this.sourceZipFile = new ZipFile(this.sourceFile);
 
-            // Load the metaData.json file
-            ZipEntry sourceMetadataEntry = sourceZipFile.getEntry(ReplayPacketCleaner.METADATA_FILE_NAME);
-            if (sourceMetadataEntry == null) {
-                throw new RuntimeException(new FileNotFoundException("The entry \"" + ReplayPacketCleaner.METADATA_FILE_NAME + "\" was not found within the provided archive at \"" + this.sourceFile + "\""));
-            }
-            this.metadata = ReplayMetadata.fromInputSteam(sourceZipFile.getInputStream(sourceMetadataEntry));
+            ReplayMetadata metadata = this.loadReplayMetadata(this.sourceZipFile);
 
             // Get the replay size and set up the ReplayReader.
             ZipEntry sourceRecordingEntry = sourceZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME);
             if (sourceRecordingEntry == null) {
                 throw new RuntimeException(new FileNotFoundException("The entry \"" + ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME + "\" was not found within the provided archive at \"" + this.sourceFile + "\""));
             }
-            this.sourceReplaySizeBytes = sourceRecordingEntry.getSize();
-            if (this.sourceReplaySizeBytes == -1) {
-                throw new RuntimeException("Cannot determine the uncompressed size of \"" + ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME + "\" with the archive at \"" + this.sourceFile.getPath() + "\": -1");
-            }
+
+            long sourceReplaySizeBytes = this.getZipEntrySize(sourceRecordingEntry);
+
 
             // Create the ZipOutputStream that will be used to write-out to the target replay archive.
             File targetTmpFile = new File(this.workingTmpDir, this.targetExportFile.getName());
@@ -198,33 +203,12 @@ public class ReplayJob extends Job implements Runnable, Closeable {
                     new ParseReplayTask(
                             this,
                             new ReplayReader(this.sourceZipFile.getInputStream(sourceRecordingEntry), this.asyncReads, true),
-                            this.sourceReplaySizeBytes,
+                            sourceReplaySizeBytes,
                             new ReplayWriter(this.targetZipOutputStream, this.asyncWrites, false),
-                            this.protocolDirectory.getProtocol(this.metadata.getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL)));
+                            this.protocolDirectory.getProtocol(metadata.getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL)));
 
-            // Create the listeners for manipulating replay packets
-            List<PacketListener> packetListenerList = new ArrayList<PacketListener>();
-            // TODO: Add & configure more packet listeners base on the provided configuration
-            if (this.configuration.getBoolean(Option.BLOCK_ANIMATION_REMOVE)) {
-                packetListenerList.add(new BlockActionRemover());
-            }
-            if (this.configuration.getBoolean(Option.ENTITIES_REMOVE_ALL)) {
-                packetListenerList.add(new EntityRemover());
-            }
-            if (this.configuration.getBoolean(Option.PARTICLE_REMOVE_ALL)) {
-                packetListenerList.add(new ParticleRemover());
-            }
-            if (this.configuration.getBoolean(Option.SOUND_REMOVE_ALL)) {
-                packetListenerList.add(new SoundRemover());
-            }
-            if (this.configuration.getBoolean(Option.TIME_OVERRIDE)) {
-                packetListenerList.add(new TimeChanger(this.configuration.getLong(Option.TIME_SET)));
-            }
-            if (this.configuration.getBoolean(Option.WEATHER_OVERRIDE)) {
-                packetListenerList.add(new WeatherChanger(parseReplayTask, this.configuration.getBoolean(Option.WEATHER_IS_RAINING), this.configuration.getFloat(Option.WEATHER_RAIN_LEVEL), this.configuration.getFloat(Option.WEATHER_THUNDER_LEVEL), this.configuration.getBoolean(Option.WEATHER_REMOVE_LIGHTING_STRIKES)));
-            }
-
-            parseReplayTask.registerPacketListeners(packetListenerList.toArray(new PacketListener[0]));
+            // Create and register listeners for manipulating replay packets
+            parseReplayTask.registerPacketListeners(this.createPacketListeners(parseReplayTask));
 
             // Replay editing stage
             parseReplayTask.run();
@@ -245,7 +229,7 @@ public class ReplayJob extends Job implements Runnable, Closeable {
             // Copy over other replay archive data from the source.
             // Write out the metaData.json file.
             this.targetZipOutputStream.putNextEntry(new ZipEntry(ReplayPacketCleaner.METADATA_FILE_NAME));
-            this.targetZipOutputStream.write(this.metadata.getMetadataJson().toString().getBytes());
+            this.targetZipOutputStream.write(metadata.getMetadataJson().toString().getBytes());
             this.targetZipOutputStream.closeEntry();
 
             // Write out the ReplayPackerCleaner profile that represents the settings used for this replay.
@@ -261,46 +245,39 @@ public class ReplayJob extends Job implements Runnable, Closeable {
             this.targetZipOutputStream.closeEntry();
 
             // Copy over all other data from the source replay
-            Enumeration<? extends ZipEntry> entries = this.sourceZipFile.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry zipEntry = entries.nextElement();
-                String entryName = zipEntry.getName();
-                if (!entryName.equals(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME)
-                        && !entryName.equals(ReplayPacketCleaner.RECORDING_TMCPR_CRC32_FILE_NAME)
-                        && !entryName.equals(ReplayPacketCleaner.METADATA_FILE_NAME)) {
-
-                    this.targetZipOutputStream.putNextEntry(new ZipEntry(zipEntry));
-                    InputStream sourceEntryStream = this.sourceZipFile.getInputStream(zipEntry);
-
-                    int readBuffer = sourceEntryStream.read();
-                    while (readBuffer != -1) {
-                        this.targetZipOutputStream.write(readBuffer);
-                        readBuffer = sourceEntryStream.read();
-                    }
-
-                    sourceEntryStream.close();
-                    this.targetZipOutputStream.closeEntry();
-                }
-            }
-
+            this.passthroughZipContents(this.sourceZipFile, this.targetZipOutputStream,
+                    ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME, ReplayPacketCleaner.RECORDING_TMCPR_CRC32_FILE_NAME, ReplayPacketCleaner.METADATA_FILE_NAME);
 
             // Close everything
             this.close();
 
-            // Move the new replay archive out of the working directory.
-            // Synchronized on a static object to prevent unexpected conflicts with other replay jobs.
             File finalTargetFile = this.targetExportFile;
-            synchronized (ReplayJob.TARGET_FILE_MOVE_LOCK) {
-                int targetTries = 0;
-                while (finalTargetFile.exists()) {
-                    targetTries++;
-                    finalTargetFile = new File(this.targetExportFile.getParent(), this.targetExportFile.getName().replaceAll(ReplayPacketCleaner.DOT_MCPR_EXTENSION, "") + " (" + targetTries + ")" + ReplayPacketCleaner.DOT_MCPR_EXTENSION);
+
+            boolean testSuccess = false;
+            if (this.testFlag) {
+                Log.info("Start verifying replay for Test Job #" + this.getJobNumber() + "...");
+                testSuccess = this.verifyReplayContents(new ZipFile(this.sourceFile), new ZipFile(targetTmpFile));
+                if (this.isCanceled()) {
+                    ReplayPacketCleaner.deleteFilesRecursively(this.workingTmpDir);
+                    this.setStatus(Status.CANCELED);
+                    return;
                 }
-                try {
-                    Files.move(targetTmpFile.toPath(), finalTargetFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
-                } catch (AtomicMoveNotSupportedException exception) {
-                    // It's possible an Atomic Move operation may not be supported. Try copying instead.
-                    Files.copy(targetTmpFile.toPath(), finalTargetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                // Move the new replay archive out of the working directory.
+                // Synchronized on a static object to prevent unexpected conflicts with other replay jobs.
+                finalTargetFile = this.targetExportFile;
+                synchronized (ReplayJob.TARGET_FILE_MOVE_LOCK) {
+                    int targetTries = 0;
+                    while (finalTargetFile.exists()) {
+                        targetTries++;
+                        finalTargetFile = new File(this.targetExportFile.getParent(), this.targetExportFile.getName().replaceAll(ReplayPacketCleaner.DOT_MCPR_EXTENSION, "") + " (" + targetTries + ")" + ReplayPacketCleaner.DOT_MCPR_EXTENSION);
+                    }
+                    try {
+                        Files.move(targetTmpFile.toPath(), finalTargetFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    } catch (AtomicMoveNotSupportedException exception) {
+                        // It's possible an Atomic Move operation may not be supported. Try copying instead.
+                        Files.copy(targetTmpFile.toPath(), finalTargetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    }
                 }
             }
 
@@ -311,7 +288,17 @@ public class ReplayJob extends Job implements Runnable, Closeable {
             this.setStatus(Status.COMPLETED);
 
             long finishTimeSeconds = (System.currentTimeMillis() - taskStartingMilliseconds) / 1000;
-            Log.info("Job #" + this.getJobNumber() + " for \"" + this.getName() + "\" finished in " + (finishTimeSeconds / 60) + " minute(s), " + (finishTimeSeconds % 60) + " second(s). Replay saved to " + finalTargetFile.toString());
+
+            if (this.testFlag) {
+                if (testSuccess) {
+                    Log.info("Test Job #" + this.getJobNumber() + " for \"" + this.getName() + "\" finished successfully in " + (finishTimeSeconds / 60) + " minute(s), " + (finishTimeSeconds % 60) + " second(s).");
+                } else {
+                    this.setStatus(Status.FAILED);
+                    Log.info("Test Job #" + this.getJobNumber() + " for \"" + this.getName() + "\" failed.");
+                }
+            } else {
+                Log.info("Job #" + this.getJobNumber() + " for \"" + this.getName() + "\" finished in " + (finishTimeSeconds / 60) + " minute(s), " + (finishTimeSeconds % 60) + " second(s). Replay saved to " + finalTargetFile);
+            }
 
         } catch (Exception exception) {
             try {
@@ -333,6 +320,190 @@ public class ReplayJob extends Job implements Runnable, Closeable {
                 Log.severe("A problem occurred during processing of Job #" + this.getJobNumber() + " (" + this.getUUID().toString() + ") for \"" + this.getName() + "\":", exception);
             }
         }
+    }
+
+
+    private ReplayMetadata loadReplayMetadata(ZipFile zipFile) throws IOException {
+        ZipEntry entry = zipFile.getEntry(ReplayPacketCleaner.METADATA_FILE_NAME);
+        if (entry == null) {
+            throw new RuntimeException(new FileNotFoundException("The entry \"" + ReplayPacketCleaner.METADATA_FILE_NAME + "\" was not found within the provided archive \"" + zipFile.getName() + "\""));
+        }
+        return ReplayMetadata.fromInputSteam(zipFile.getInputStream(entry));
+    }
+
+    private long getZipEntrySize(ZipEntry entry) throws IOException {
+        long size = entry.getSize();
+        if (size == -1) {
+            throw new IOException("Cannot determine the size of the zip entry \"" + entry.getName() + "\".");
+        }
+        return size;
+    }
+
+    private PacketListener[] createPacketListeners(ParseReplayTask parseReplayTaskInstance) {
+        List<PacketListener> packetListenerList = new ArrayList<PacketListener>();
+        if (this.testFlag) {
+            packetListenerList.add(new TestListener());
+        } else {
+            // TODO: Add & configure more packet listeners base on the provided configuration
+            if (this.configuration.getBoolean(Option.BLOCK_ANIMATION_REMOVE)) {
+                packetListenerList.add(new BlockActionRemover());
+            }
+            if (this.configuration.getBoolean(Option.ENTITIES_REMOVE_ALL)) {
+                packetListenerList.add(new EntityRemover());
+            }
+            if (this.configuration.getBoolean(Option.PARTICLE_REMOVE_ALL)) {
+                packetListenerList.add(new ParticleRemover());
+            }
+            if (this.configuration.getBoolean(Option.SOUND_REMOVE_ALL)) {
+                packetListenerList.add(new SoundRemover());
+            }
+            if (this.configuration.getBoolean(Option.TIME_OVERRIDE)) {
+                packetListenerList.add(new TimeChanger(this.configuration.getLong(Option.TIME_SET)));
+            }
+            if (this.configuration.getBoolean(Option.WEATHER_OVERRIDE)) {
+                packetListenerList.add(new WeatherChanger(parseReplayTaskInstance, this.configuration.getBoolean(Option.WEATHER_IS_RAINING), this.configuration.getFloat(Option.WEATHER_RAIN_LEVEL), this.configuration.getFloat(Option.WEATHER_THUNDER_LEVEL), this.configuration.getBoolean(Option.WEATHER_REMOVE_LIGHTING_STRIKES)));
+            }
+        }
+        return packetListenerList.toArray(new PacketListener[0]);
+    }
+
+    private void passthroughZipContents(ZipFile sourceZipFile, ZipOutputStream targetZipOutputStream, String... entriesToIgnore) throws IOException {
+        List<String> ignoreList = Arrays.asList(entriesToIgnore);
+
+        Enumeration<? extends ZipEntry> entries = sourceZipFile.entries();
+        while (entries.hasMoreElements()) {
+            ZipEntry zipEntry = entries.nextElement();
+            String entryName = zipEntry.getName();
+            if (!ignoreList.contains(entryName)) {
+
+                targetZipOutputStream.putNextEntry(new ZipEntry(zipEntry));
+                InputStream sourceEntryStream = sourceZipFile.getInputStream(zipEntry);
+
+                int readBuffer = sourceEntryStream.read();
+                while (readBuffer != -1) {
+                    targetZipOutputStream.write(readBuffer);
+                    readBuffer = sourceEntryStream.read();
+                }
+
+                sourceEntryStream.close();
+                targetZipOutputStream.closeEntry();
+            }
+        }
+    }
+
+
+    /// Starts comparing the contents of the source vs the passthrough output. Verify they are both the same.
+    private boolean verifyReplayContents(ZipFile sourceZipFile, ZipFile targetZipFile) throws IOException {
+        try (ReplayReader sourceReader = new ReplayReader(sourceZipFile.getInputStream(sourceZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME)), this.asyncReads, true);
+             ReplayReader targetReader = new ReplayReader(targetZipFile.getInputStream(targetZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME)), this.asyncReads, true)) {
+
+            long sourceReplaySizeBytes = sourceZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME).getSize();
+            long targetReplaySizeBytes = targetZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME).getSize();
+
+            if(sourceReplaySizeBytes != targetReplaySizeBytes) {
+                Log.severe("Input & output replay sizes for Test Job #" + this.getJobNumber() + " do not match! (input: " + sourceReplaySizeBytes + ", output: " + targetReplaySizeBytes + ")");
+            }
+
+            // replay file header
+            if (sourceReader.readInt() != targetReader.readInt() || !Arrays.equals(sourceReader.readByteArray(sourceReader.readInt()), targetReader.readByteArray(targetReader.readInt()))) {
+                Log.severe("Replay file headers for Test Job #" + this.getJobNumber() + " (" + this.getUUID().toString() + ") for " + this.sourceFile.getName() + " do not match!");
+                Log.severe("Headers do not match!");
+                return false;
+            }
+            // end header
+
+            Protocol protocol = this.protocolDirectory.getProtocol(this.loadReplayMetadata(sourceZipFile).getMetadataJson().getInt(ReplayMetadata.KEY_PROTOCOL));
+            int protocolVersion = protocol.getProtocolVersion();
+
+            // Initial protocol state
+            ProtocolState state;
+            if (protocolVersion > Version.MC_1_20_1) {
+                state = ProtocolState.CONFIGURATION;
+            } else if (protocolVersion > Version.MC_1_15_2) { // Appears replays already start in the Play connection state for 1.15.2 & older. (1.16.0 untested)
+                state = ProtocolState.LOGIN;
+            } else {
+                state = ProtocolState.PLAY;
+            }
+
+            PacketByteBuffer sourceBuffer = new PacketByteBuffer(256);
+            PacketByteBuffer targetBuffer = new PacketByteBuffer(256);
+
+            long playIndex = 0;
+            while (sourceReader.bytesRead() < sourceReplaySizeBytes) {
+                if (this.isCanceled()) {
+                    return false;
+                }
+                sourceBuffer.clear();
+                targetBuffer.clear();
+
+                try {
+                    this.fillBuffer(sourceReader, sourceBuffer);
+                    this.fillBuffer(targetReader, targetBuffer);
+                } catch (Exception exception) {
+                    if (exception instanceof EOFException) {
+                        Log.info("Last packet in replay is missing data. (Likely due to the replay being recovered from a crash)");
+                        return true;
+                    }
+                    throw exception;
+                }
+
+                sourceBuffer.skip(8);
+                PacketType sourceType = this.getPacketType(protocol, state, sourceBuffer.getVarInt());
+                sourceBuffer.rewind();
+
+                targetBuffer.skip(8);
+                PacketType targetType = this.getPacketType(protocol, state, targetBuffer.getVarInt());
+                targetBuffer.rewind();
+
+                if (!sourceBuffer.equals(targetBuffer)) {
+                    long packetIndex = state == ProtocolState.PLAY ? playIndex : -1;
+                    Log.severe("Value not equal in protocol state " + state.name() + " at packet index #" + packetIndex + " for Test Job #" + this.getJobNumber() + " (" + this.getUUID().toString() + ") for " + this.sourceFile.getName() + ":");
+                    Log.severe("  Source: sourceTimeStamp=" + sourceBuffer.getInt() + ", sourcePacketSize=" + sourceBuffer.getInt() + ", sourcePacketID=" + sourceBuffer.getVarInt() + " (" + sourceType.name() + "), sourceBytesData=" + Arrays.toString(sourceBuffer.getByteArray(sourceBuffer.remaining())));
+                    Log.severe("  Target: targetTimeStamp=" + targetBuffer.getInt() + ", targetPacketSize=" + targetBuffer.getInt() + ", targetPacketID=" + targetBuffer.getVarInt() + " (" + targetType.name() + "), targetBytesData=" + Arrays.toString(targetBuffer.getByteArray(targetBuffer.remaining())));
+                    return false;
+                }
+
+                // Keep track of state and increment the current play packet index.
+                switch (state) {
+                    case CONFIGURATION: {
+                        if (sourceType == PacketType.Configuration.FINISH_CONFIGURATION) {
+                            state = ProtocolState.PLAY;
+                        }
+                    }
+                    case LOGIN: {
+                        if (sourceType == PacketType.Login.LOGIN_SUCCESS) {
+                            state = ProtocolState.PLAY;
+                        }
+                    }
+                    case PLAY: {
+                        playIndex++;
+                        if (sourceType == PacketType.Play.START_CONFIGURATION) {
+                            state = ProtocolState.CONFIGURATION;
+                        }
+                    }
+                }
+            }
+            return true;
+        } catch (Exception exception) {
+            Log.severe("Error occurred while verifying Test Job #" + this.getJobNumber(), exception);
+            return false;
+        }
+    }
+
+    private void fillBuffer(ReplayReader reader, PacketByteBuffer buffer) throws IOException {
+        buffer.putInt(reader.readInt()); // Timestamp
+        int packetSize = reader.readInt(); // Packet Size
+        buffer.putInt(packetSize);
+        reader.readBuffer(buffer, packetSize); // Packet ID + Data
+        buffer.flip();
+    }
+
+    private PacketType getPacketType(Protocol protocol, ProtocolState state, int packetID) {
+        return switch (state) {
+            case CONFIGURATION -> protocol.getConfigurationPacketType(packetID);
+            case LOGIN -> protocol.getLoginPacketType(packetID);
+            case PLAY -> protocol.getPlayPacketType(packetID);
+        };
     }
 
 

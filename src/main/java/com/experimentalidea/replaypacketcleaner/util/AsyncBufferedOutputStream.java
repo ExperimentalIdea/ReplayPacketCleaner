@@ -13,10 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * */
-package com.experimentalidea.replaypacketcleaner.job;
+package com.experimentalidea.replaypacketcleaner.util;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 
@@ -35,14 +36,16 @@ public class AsyncBufferedOutputStream extends OutputStream {
 
         this.wrappedOutputStream = outputStream;
 
-        this.availableBufferQueue = new ArrayBlockingQueue<Buffer>(numberOfBuffers);
-        this.writeBufferQueue = new ArrayBlockingQueue<Buffer>(numberOfBuffers);
+        this.availableBufferQueue = new ArrayBlockingQueue<>(numberOfBuffers);
+        this.writeBufferQueue = new ArrayBlockingQueue<>(numberOfBuffers);
 
-        this.activeBuffer = new Buffer(sizeOfBuffer);
+        this.activeBuffer = ByteBuffer.allocate(sizeOfBuffer);
 
         for (int i = 1; i < (numberOfBuffers - 1); i++) {
-            availableBufferQueue.add(new Buffer(sizeOfBuffer));
+            availableBufferQueue.add(ByteBuffer.allocate(sizeOfBuffer));
         }
+
+        this.writeThread = Thread.startVirtualThread(new Writer(this));
     }
 
     private final OutputStream wrappedOutputStream;
@@ -51,32 +54,51 @@ public class AsyncBufferedOutputStream extends OutputStream {
 
     private volatile Thread writeThread;
 
-    private final ArrayBlockingQueue<Buffer> availableBufferQueue;
-    private final ArrayBlockingQueue<Buffer> writeBufferQueue;
+    private final ArrayBlockingQueue<ByteBuffer> availableBufferQueue;
+    private final ArrayBlockingQueue<ByteBuffer> writeBufferQueue;
 
-    private Buffer activeBuffer;
+    private ByteBuffer activeBuffer;
 
     private volatile IOException ioException = null;
 
 
     @Override
     public void write(int i) throws IOException {
-        if (this.ioException != null) {
-            throw new IOException("An IOException occurred at some point in the past when data was written out.", this.ioException);
-        }
-        if (this.closed) {
-            throw new IOException("Output Stream is closed.");
-        }
+        this.checkClosedOrException();
 
-        if (this.writeThread == null) {
-            this.writeThread = Thread.startVirtualThread(new Writer(this));
-        }
-
-        if (this.activeBuffer.isFull()) {
+        if (!this.activeBuffer.hasRemaining()) {
             this.switchBuffers();
         }
 
-        this.activeBuffer.add((byte) i);
+        this.activeBuffer.put((byte) i);
+    }
+
+    @Override
+    public void write(byte[] b, int off, int len) throws IOException {
+        Objects.checkFromIndexSize(off, len, b.length);
+        this.checkClosedOrException();
+
+        if (!this.activeBuffer.hasRemaining()) {
+            this.switchBuffers();
+        }
+
+        int space = activeBuffer.remaining();
+        if (space < len) {
+            this.activeBuffer.put(b, off, space);
+            this.write(b, off + space, len - space);
+            return;
+        }
+
+        this.activeBuffer.put(b, off, len);
+    }
+
+    private void checkClosedOrException() throws IOException {
+        if (this.ioException != null) {
+            throw new IOException("An IOException occurred at some point in the past when data read in.", this.ioException);
+        }
+        if (this.closed) {
+            throw new IOException("Input Stream is closed.");
+        }
     }
 
 
@@ -157,7 +179,7 @@ public class AsyncBufferedOutputStream extends OutputStream {
     /// Takes the currently active buffer and pushes it to the writeBufferQueue so it's contents can be written out. (if it is not empty)
     /// Then takes a buffer from the availableBufferQueue to be used going forward.
     private void switchBuffers() {
-        if (!this.activeBuffer.isEmpty()) {
+        if (this.activeBuffer.position() > 0) {
             this.writeBufferQueue.add(this.activeBuffer);
             this.activeBuffer = null;
 
@@ -172,91 +194,53 @@ public class AsyncBufferedOutputStream extends OutputStream {
     }
 
 
-    private class Buffer {
-
-        private Buffer(int size) {
-            this.byteBuffer = new byte[size];
-            this.nextIndex = 0;
-        }
-
-        private final byte[] byteBuffer;
-        private int nextIndex;
-
-        private void add(byte b) {
-            this.byteBuffer[this.nextIndex++] = b;
-        }
-
-        private int getRemainingCapacity() {
-            return this.byteBuffer.length - this.nextIndex;
-        }
-
-        private boolean isFull() {
-            return this.getRemainingCapacity() < 1;
-        }
-
-        private boolean isEmpty() {
-            return this.nextIndex == 0;
-        }
-
-        private byte[] getByteBuffer() {
-            return this.byteBuffer;
-        }
-
-        private int size() {
-            return Math.min(this.nextIndex, this.byteBuffer.length);
-        }
-
-        private void reset() {
-            this.nextIndex = 0;
-        }
-
-    }
-
-
-    private class Writer implements Runnable {
+    private static class Writer implements Runnable {
 
         private Writer(AsyncBufferedOutputStream outputStream) {
             this.outputStream = outputStream;
         }
 
-        private AsyncBufferedOutputStream outputStream;
+        private final AsyncBufferedOutputStream outputStream;
 
         @Override
         public void run() {
             while (true) {
-                if (this.outputStream.ioException != null) {
+                if (this.outputStream.ioException != null || this.outputStream.closed) {
                     return;
                 }
-                if ((this.outputStream.flushing || this.outputStream.closed) && this.outputStream.writeBufferQueue.isEmpty()) {
+                if (this.outputStream.flushing && this.outputStream.writeBufferQueue.isEmpty()) {
                     return;
                 }
 
                 // Get the next buffer to be written out.
-                Buffer buffer;
+                ByteBuffer buffer;
                 try {
                     buffer = this.outputStream.writeBufferQueue.take();
                 } catch (InterruptedException e) {
                     continue;
                 }
 
+                buffer.flip();
+
                 // Write out the buffer.
-                if (!buffer.isEmpty()) {
-                    try {
-                        this.outputStream.wrappedOutputStream.write(buffer.getByteBuffer(), 0, buffer.size());
-                    } catch (IOException ioException) {
-                        if (this.outputStream.ioException != null) {
-                            this.outputStream.ioException.addSuppressed(this.outputStream.ioException);
-                        } else {
-                            this.outputStream.ioException = ioException;
-                        }
+                try {
+                    this.outputStream.wrappedOutputStream.write(buffer.array(), 0, buffer.limit());
+                } catch (IOException ioException) {
+                    if (this.outputStream.ioException != null) {
+                        this.outputStream.ioException.addSuppressed(ioException);
+                    } else {
+                        this.outputStream.ioException = ioException;
                     }
+
+                    // Wake up consumer thread if it's blocked on availableBufferQueue.take()
+                    buffer.clear().flip();
+                    this.outputStream.availableBufferQueue.add(buffer);
                 }
 
-                // Reset & return the buffer to be reused in the future.
-                buffer.reset();
+                // Clear & return the buffer to be reused in the future.
+                buffer.clear();
                 this.outputStream.availableBufferQueue.add(buffer);
             }
-
         }
     }
 

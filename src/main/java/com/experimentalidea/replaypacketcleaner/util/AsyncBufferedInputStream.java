@@ -13,10 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  * */
-package com.experimentalidea.replaypacketcleaner.job;
+package com.experimentalidea.replaypacketcleaner.util;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 
@@ -34,13 +35,17 @@ public class AsyncBufferedInputStream extends InputStream {
 
         this.wrappedinputStream = inputStream;
 
-        this.availableBufferQueue = new ArrayBlockingQueue<Buffer>(numberOfBuffers);
-        this.readBufferQueue = new ArrayBlockingQueue<Buffer>(numberOfBuffers);
+        this.availableBufferQueue = new ArrayBlockingQueue<>(numberOfBuffers);
+        this.readBufferQueue = new ArrayBlockingQueue<>(numberOfBuffers);
 
-        this.activeBuffer = new Buffer(sizeOfBuffer);
+        this.activeBuffer = ByteBuffer.allocate(sizeOfBuffer);
+        // Set up first buffer to be swapped out on first read.
+        // Must set limit to above 0 value as a limit of 0 indicate end of stream reached.
+        this.activeBuffer.position(1);
+        this.activeBuffer.limit(1);
 
         for (int i = 1; i < (numberOfBuffers - 1); i++) {
-            readBufferQueue.add(new Buffer(sizeOfBuffer));
+            readBufferQueue.add(ByteBuffer.allocate(sizeOfBuffer));
         }
 
         this.readThread = Thread.startVirtualThread(new Reader(this));
@@ -50,42 +55,74 @@ public class AsyncBufferedInputStream extends InputStream {
     private final InputStream wrappedinputStream;
     private volatile boolean closed = false;
 
-    private volatile Thread readThread;
+    private final Thread readThread;
 
-    private final ArrayBlockingQueue<Buffer> availableBufferQueue;
-    private final ArrayBlockingQueue<Buffer> readBufferQueue;
+    private final ArrayBlockingQueue<ByteBuffer> availableBufferQueue;
+    private final ArrayBlockingQueue<ByteBuffer> readBufferQueue;
 
-    private Buffer activeBuffer;
+    private ByteBuffer activeBuffer;
 
     private volatile IOException ioException = null;
 
 
     @Override
     public int read() throws IOException {
+        this.checkClosedOrException();
+
+        if (!this.activeBuffer.hasRemaining()) {
+            if (this.activeBuffer.limit() == 0) { // A buffer with the limit set to zero indicates the end of the input stream.
+                return -1;
+            }
+            this.switchBuffers();
+            return this.read();
+        }
+
+        return this.activeBuffer.get() & 0xFF;
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+        Objects.checkFromIndexSize(off, len, b.length);
+        this.checkClosedOrException();
+
+        if (len == 0) {
+            return 0;
+        }
+
+        if (!this.activeBuffer.hasRemaining()) {
+            if (this.activeBuffer.limit() == 0) { // A buffer with the limit set to zero indicates the end of the input stream.
+                return -1;
+            }
+            this.switchBuffers();
+            return this.read(b, off, len);
+        }
+
+        int space = activeBuffer.remaining();
+        if (space < len) {
+            this.activeBuffer.get(b, off, space);
+            return space;
+        }
+
+        this.activeBuffer.get(b, off, len);
+        return len;
+    }
+
+    private void checkClosedOrException() throws IOException {
         if (this.ioException != null) {
             throw new IOException("An IOException occurred at some point in the past when data read in.", this.ioException);
         }
         if (this.closed) {
             throw new IOException("Input Stream is closed.");
         }
-
-        if (!this.activeBuffer.hasNextByte()) {
-            if (!this.activeBuffer.isEndOfStreamReached()) {
-                this.switchBuffers();
-                return this.read();
-            }
-            return -1;
-        }
-
-        return this.activeBuffer.getNextByte() & 0xFF;
     }
 
     @Override
     public int available() {
-        if (this.activeBuffer.hasNextByte() || !this.activeBuffer.isEndOfStreamReached()) {
-            return 1;
+        if (this.activeBuffer.limit() == 0) {
+            return 0;
         }
-        return 0;
+
+        return Math.max(this.activeBuffer.remaining(), 1);
     }
 
 
@@ -127,8 +164,8 @@ public class AsyncBufferedInputStream extends InputStream {
     /// Takes the currently active buffer and pushes it to the readBufferQueue so it can be reused. (if it's contents have been fully consumed)
     /// Then takes a buffer from the availableBufferQueue to be used going forward.
     private void switchBuffers() {
-        if (!this.activeBuffer.hasNextByte()) {
-            if (this.activeBuffer.isEndOfStreamReached()) {
+        if (!this.activeBuffer.hasRemaining()) {
+            if (this.activeBuffer.limit() == 0) {
                 return;
             }
             this.readBufferQueue.add(this.activeBuffer);
@@ -145,106 +182,50 @@ public class AsyncBufferedInputStream extends InputStream {
     }
 
 
-    private class Buffer {
-
-        private Buffer(int maxSize) {
-            this.byteBuffer = new byte[maxSize];
-            this.nextIndex = 0;
-            this.endOfStreamReached = false;
-        }
-
-        private final byte[] byteBuffer;
-        private int size;
-        private int nextIndex;
-        private boolean endOfStreamReached;
-
-        private boolean hasNextByte() {
-            return this.nextIndex < this.size;
-        }
-
-        private byte getNextByte() {
-            return this.byteBuffer[this.nextIndex++];
-        }
-
-        private byte[] getByteBuffer() {
-            return this.byteBuffer;
-        }
-
-        private int size() {
-            return this.size;
-        }
-
-        private void reset(int newSize) {
-            this.size = newSize;
-            this.nextIndex = 0;
-        }
-
-        public boolean isEndOfStreamReached() {
-            return this.endOfStreamReached;
-        }
-
-        public void setEndOfStreamReached(boolean endOfStreamReached) {
-            this.endOfStreamReached = endOfStreamReached;
-        }
-    }
-
-    private class Reader implements Runnable {
+    private static class Reader implements Runnable {
 
         private Reader(AsyncBufferedInputStream inputStream) {
             this.inputStream = inputStream;
         }
 
-        AsyncBufferedInputStream inputStream;
+        private final AsyncBufferedInputStream inputStream;
 
         @Override
         public void run() {
-            int firstByteForNextBuffer = Integer.MAX_VALUE;
-
             while (true) {
-                if (this.inputStream.ioException != null) {
-                    return;
-                }
-                if (this.inputStream.closed || firstByteForNextBuffer == -1) {
+                if (this.inputStream.ioException != null || this.inputStream.closed) {
                     return;
                 }
 
                 // Get the next buffer to be filled.
-                Buffer buffer;
+                ByteBuffer buffer;
                 try {
                     buffer = this.inputStream.readBufferQueue.take();
                 } catch (InterruptedException e) {
                     continue;
                 }
 
+                buffer.clear();
+
                 // Fill the buffer.
                 try {
-                    byte[] byteBuffer = buffer.getByteBuffer();
-                    int newSize = 0;
-                    if (firstByteForNextBuffer != Integer.MAX_VALUE) {
-                        byteBuffer[0] = (byte) firstByteForNextBuffer;
-                        newSize++;
-                    }
+                    byte[] byteArray = buffer.array();
 
-                    newSize += this.inputStream.wrappedinputStream.read(byteBuffer, newSize, byteBuffer.length - newSize);
+                    int limit = this.inputStream.wrappedinputStream.readNBytes(byteArray, 0, byteArray.length);
+                    buffer.limit(limit);
 
-                    // It's technically possible that the end of the input stream could line up with the end on the buffer.
-                    // So read the next byte to check if we are at the end of the stream and store the value for next time in case this isn't the end.
-                    firstByteForNextBuffer = this.inputStream.wrappedinputStream.read();
-                    if (firstByteForNextBuffer == -1) {
-                        buffer.setEndOfStreamReached(true);
-                    }
-
-                    // Update to the new size, reset the next index, and return the buffer for use.
-                    buffer.reset(newSize);
                     this.inputStream.availableBufferQueue.add(buffer);
 
                 } catch (IOException ioException) {
                     if (this.inputStream.ioException != null) {
-                        this.inputStream.ioException.addSuppressed(this.inputStream.ioException);
+                        this.inputStream.ioException.addSuppressed(ioException);
                     } else {
                         this.inputStream.ioException = ioException;
                     }
 
+                    // Wake up consumer thread if it's blocked on availableBufferQueue.take()
+                    buffer.clear().flip();
+                    this.inputStream.availableBufferQueue.add(buffer);
                 }
             }
         }

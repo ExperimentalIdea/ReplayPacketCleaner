@@ -48,6 +48,8 @@ public interface PacketType {
      */
     public ProtocolState getProtocolState();
 
+    public String name();
+
 
     /**
      * Representation of all clientbound Configuration phase packet types.
