@@ -23,19 +23,28 @@ import java.nio.BufferOverflowException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 
-/// Holds packet data inside a buffer to be read by a handler
-/// Wraps a ByteBuffer to provided useful methods for specific packet data types.
-/// The underlying ByteBuffer is never exposed and should it be filled over its initial/current capacity a new replacement ByteBuffer of 2x capacity will be created and existing data copied automatically.
+/**
+ * A Packet Byte Buffer encapsulates a {@link ByteBuffer} and provides additional useful methods for packet deserialization and serialization.
+ * The internally held ByteBuffer is never exposed and should it be filled over its initial/current capacity, a new replacement ByteBuffer of 2x capacity will be created and existing data copied automatically.
+ *
+ * @see com.experimentalidea.replaypacketcleaner.util.PacketReadBuffer
+ * @see com.experimentalidea.replaypacketcleaner.util.PacketWriteBuffer
+ */
 public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
 
-
+    /**
+     * Creates an {@link PacketByteBuffer} with the specified initial capacity.
+     *
+     * @param initialCapacity The capacity this PacketByteBuffer should be initialized with.
+     */
     public PacketByteBuffer(int initialCapacity) {
-        if (initialCapacity < 32) {
-            initialCapacity = 32;
-        }
-        this.buffer = ByteBuffer.allocate(initialCapacity);
+        this.buffer = ByteBuffer.allocate(Math.max(initialCapacity, 32));
     }
+
+    /// Used for getting and setting String values.
+    private static final int MAX_STRING_BYTES_LENGTH = 32767;
 
     /// Used for getting and putting LpVec3 data.
     private static final double MAX_QUANTIZED_VALUE = 32766.0;
@@ -45,17 +54,24 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
     private ByteBuffer buffer;
 
 
+    /**
+     * Ensures the internal byte buffer has enough free capacity to store the specified number of elements.
+     *
+     * @param minCapacity The amount the freely available capacity required from the internal byte buffer.
+     *                    If necessary, the internal byte buffer will grow by a factor of 2 if the required space isn't currently available.
+     * @throws BufferOverflowException If the requested available capacity exceeds Integer.MAX_VALUE - 8. (Assumed maximum array length)
+     */
     private void ensureCapacity(int minCapacity) {
         long capacity = this.buffer.capacity();
         if ((capacity - this.buffer.position()) < minCapacity) {
 
             // If already at max capacity, then there is nothing more that it can be expanded to.
             // This should never occur in RPC as the data the packet buffer will be handling is far below the max limit.
-            if (capacity == Integer.MAX_VALUE) {
+            if (capacity == (Integer.MAX_VALUE - 8)) {
                 throw new BufferOverflowException();
             }
 
-            capacity = Math.min(capacity * 2, Integer.MAX_VALUE);
+            capacity = Math.min(capacity * 2, Integer.MAX_VALUE - 8);
 
             ByteBuffer newBuffer = this.buffer.isDirect() ? ByteBuffer.allocateDirect((int) capacity) : ByteBuffer.allocate((int) capacity);
             this.buffer.flip();
@@ -64,16 +80,31 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
         }
     }
 
-    /// Prepare this buffer to be written to
+    /**
+     * Clears the ByteBuffer internally held by this PacketByteBuffer.
+     * <p>
+     * This method just calls the internal ByteBuffer's <code>.clear()</code>
+     *
+     * @see ByteBuffer
+     *
+     */
     public void clear() {
         this.buffer.clear();
     }
 
-    /// Prepare this buffer to be read from
+    /**
+     * Prepares the ByteBuffer internally held by this PacketByteBuffer to be read from.
+     * <p>
+     * This method just calls the internal ByteBuffer's <code>.flip()</code>
+     *
+     * @see ByteBuffer
+     *
+     */
     public void flip() {
         this.buffer.flip();
     }
 
+    @Override
     public void rewind() {
         this.buffer.rewind();
     }
@@ -84,8 +115,17 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
     }
 
     @Override
+    public int position() {
+        return this.buffer.position();
+    }
+
+    @Override
     public void skip(int numberOfBytes) {
-        this.buffer.position(this.buffer.position() + numberOfBytes);
+        int newPosition = this.buffer.position() + numberOfBytes;
+        if (newPosition > this.buffer.limit()) {
+            throw new BufferUnderflowException();
+        }
+        this.buffer.position(newPosition);
     }
 
 
@@ -163,7 +203,7 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
 
     // copy/pasted from the wiki
     @Override
-    public int getVarInt() {
+    public int getVarInt() throws VariableLengthNumberException {
         int value = 0;
         int position = 0;
         byte currentByte;
@@ -176,7 +216,9 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
 
             position += 7;
 
-            if (position >= 32) throw new RuntimeException("VarInt is too big");
+            if (position >= 32) {
+                throw new VariableLengthNumberException("VarInt is too big");
+            }
         }
 
         return value;
@@ -212,7 +254,7 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
 
     // copy/pasted from the wiki
     @Override
-    public long getVarLong() {
+    public long getVarLong() throws VariableLengthNumberException {
         long value = 0;
         int position = 0;
         byte currentByte;
@@ -225,7 +267,9 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
 
             position += 7;
 
-            if (position >= 64) throw new RuntimeException("VarLong is too big");
+            if (position >= 64) {
+                throw new VariableLengthNumberException("VarLong is too big");
+            }
         }
 
         return value;
@@ -269,27 +313,37 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
         this.buffer.putDouble(value);
     }
 
-    /// Get a UTF-8 string from the buffer with length prefixed a by VarInt.
     @Override
-    public String getString() {
-        byte[] strBytes = new byte[this.getVarInt()];
+    public String getString() throws StringLengthException {
+        int byteLength = this.getVarInt();
+
+        if (byteLength < 0) {
+            throw new StringLengthException("VarInt prefix specifies a negative length of characters for this string");
+        }
+        if (byteLength > MAX_STRING_BYTES_LENGTH) {
+            throw new StringLengthException("VarInt prefix specifies too many bytes for a valid length string");
+        }
+        if (this.remaining() < byteLength) {
+            throw new BufferUnderflowException();
+        }
+
+        byte[] strBytes = new byte[byteLength];
         this.buffer.get(strBytes);
         return new String(strBytes, StandardCharsets.UTF_8);
     }
 
-    /// Put a UTF-8 string into the buffer with length prefixed a by VarInt.
     @Override
-    public void putString(String string) {
+    public void putString(String string) throws StringLengthException {
+        Objects.requireNonNull(string, "String value cannot be null");
         byte[] strBytes = string.getBytes(StandardCharsets.UTF_8);
-        this.putVarInt(strBytes.length);
-        for (int i = 0; i < strBytes.length; i++) {
-            this.putByte(strBytes[i]);
+        if (strBytes.length > MAX_STRING_BYTES_LENGTH) {
+            throw new StringLengthException("Length of string value in bytes is too big");
         }
+        this.putVarInt(strBytes.length);
+        this.putByteArray(strBytes);
     }
 
 
-    /// If target to update position to is null, a new standalone Position object will be returned.
-    /// Otherwise, the target provided is returned.
     @Override
     public Position getPosition(Position.Encoding positionEncoding, Position target) {
         long position = this.buffer.getLong();
@@ -305,7 +359,7 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
                 y = (position >> 26) & 0xFFF;
                 z = position << 38 >> 38;
             }
-            default -> throw new IllegalArgumentException("Provided position encoding is invalid or otherwise null.");
+            default -> throw new NullPointerException("Provided position encoding is invalid or otherwise null.");
         }
         if (target == null) {
             target = new Position.PositionHolder((int) x, (int) y, (int) z);
@@ -319,6 +373,7 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
 
     @Override
     public void putPosition(Position source, Position.Encoding positionEncoding) {
+        Objects.requireNonNull(source, "Position source value cannot be null");
         long position = 0;
         long x = source.getPositionX();
         long y = source.getPositionY();
@@ -326,11 +381,11 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
         switch (positionEncoding) {
             case XZY -> position = ((x & 0x3FFFFFF) << 38) | ((z & 0x3FFFFFF) << 12) | (y & 0xFFF);
             case XYZ -> position = ((x & 0x3FFFFFF) << 38) | ((y & 0xFFF) << 26) | (z & 0x3FFFFFF);
+            default -> throw new NullPointerException("Provided position encoding is invalid or otherwise null.");
         }
         this.putLong(position);
     }
 
-    /// Instead of reading a location's double x, y, z one at a time, read them in all at once.
     @Override
     public Location getLocation(Location target) {
         target.setLocationX(this.getDouble());
@@ -339,7 +394,6 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
         return target;
     }
 
-    /// Instead of putting a location's double x, y, z one at a time, do them in all at once.
     @Override
     public void putLocation(Location source) {
         this.putDouble(source.getLocationX());
@@ -352,7 +406,6 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
         return value / 8000.0;
     }
 
-
     @Override
     public Velocity getVelocity(Velocity target) {
         target.setVelocityX(this.velocityConvertShort(this.getShort()));
@@ -362,16 +415,7 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
     }
 
     private short velocityConvertDouble(double value) {
-        double unscaled = value * 8000.0;
-        long rounded = Math.round(unscaled);
-
-        if (rounded > Short.MAX_VALUE) {
-            rounded = Short.MAX_VALUE;
-        } else if (rounded < Short.MIN_VALUE) {
-            rounded = Short.MIN_VALUE;
-        }
-
-        return (short) rounded;
+        return (short) Math.clamp(Math.round(value * 8000.0), Short.MIN_VALUE, Short.MAX_VALUE);
     }
 
     @Override
@@ -457,7 +501,7 @@ public class PacketByteBuffer implements PacketReadBuffer, PacketWriteBuffer {
             return false;
         }
         PacketByteBuffer that = (PacketByteBuffer) o;
-        if (this.buffer.remaining() != that.buffer.remaining()) {
+        if (this.buffer.limit() != that.buffer.limit()) {
             return false;
         }
         if (this.buffer.position() != that.buffer.position()) {

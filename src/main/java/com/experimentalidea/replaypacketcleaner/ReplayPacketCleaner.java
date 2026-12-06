@@ -341,7 +341,6 @@ public class ReplayPacketCleaner {
                 this.jobCounter.getAndIncrement(),
                 replay,
                 new File(this.tempDirectory, replay.getUUID().toString()),
-                replay.getExportDirectory(),
                 this.protocolDirectory,
                 this.asyncReads,
                 this.asyncWrites);
@@ -366,7 +365,6 @@ public class ReplayPacketCleaner {
                 this.jobCounter.getAndIncrement(),
                 replay,
                 new File(this.tempDirectory, replay.getUUID().toString()),
-                replay.getExportDirectory(),
                 this.protocolDirectory,
                 this.asyncReads,
                 this.asyncWrites,

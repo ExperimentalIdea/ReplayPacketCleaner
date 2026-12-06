@@ -15,9 +15,6 @@
  * */
 package com.experimentalidea.replaypacketcleaner.protocol;
 
-import com.experimentalidea.replaypacketcleaner.packet.Packet;
-import com.experimentalidea.replaypacketcleaner.packet.UnimplementedEntityPacket;
-import com.experimentalidea.replaypacketcleaner.packet.UnimplementedPacket;
 import com.experimentalidea.replaypacketcleaner.packet.process.*;
 
 import java.util.EnumMap;

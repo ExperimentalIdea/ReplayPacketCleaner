@@ -37,7 +37,7 @@ public class ReplayJob extends Job implements Runnable, Closeable {
      * workingDir should be an uuid, as a collision is effectively impossible.
      * workingDir is deleted when the task completes
      */
-    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, File exportDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites, boolean testFlag) {
+    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites, boolean testFlag) {
         super(jobNumber, replay);
 
         this.sourceFile = replay.getSourceFile();
@@ -62,8 +62,8 @@ public class ReplayJob extends Job implements Runnable, Closeable {
      * workingDir should be an uuid, as a collision is effectively impossible.
      * workingDir is deleted when the task completes
      */
-    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, File exportDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites) {
-        this(jobNumber, replay, workingTmpDir, exportDir, protocolDirectory, asyncReads, asyncWrites, false);
+    public ReplayJob(int jobNumber, Replay replay, File workingTmpDir, ProtocolDirectory protocolDirectory, boolean asyncReads, boolean asyncWrites) {
+        this(jobNumber, replay, workingTmpDir, protocolDirectory, asyncReads, asyncWrites, false);
     }
 
     private static final Object TARGET_FILE_MOVE_LOCK = new Object();

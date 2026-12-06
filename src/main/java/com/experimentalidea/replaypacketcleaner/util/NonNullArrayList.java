@@ -17,16 +17,34 @@ package com.experimentalidea.replaypacketcleaner.util;
 
 import java.util.*;
 
+/**
+ * An ArrayList that does not accept inserting null values.
+ */
 public class NonNullArrayList<E> extends ArrayList<E> {
 
+    /**
+     * Creates an empty list that doesn't accept null values with an initial capacity of 10.
+     */
     public NonNullArrayList() {
         super();
     }
 
+    /**
+     * Creates an empty list that doesn't accept null values with the specified initial capacity.
+     *
+     * @param initialCapacity The initial capacity of this list.
+     * @throws IllegalArgumentException If the initial capacity is less than 0.
+     */
     public NonNullArrayList(int initialCapacity) {
         super(initialCapacity);
     }
 
+    /**
+     * Creates a list that doesn't accept null values and adds all the provided collection's content to this list.
+     *
+     * @param c The collection whose elements will be added to this new list
+     * @throws NullPointerException If the provided collection is null. Or if any of the provided collection's elements are null.
+     */
     public NonNullArrayList(Collection<? extends E> c) {
         super(c);
         for (Object item : c) {
@@ -35,6 +53,7 @@ public class NonNullArrayList<E> extends ArrayList<E> {
             }
         }
     }
+
 
     @Override
     public boolean add(E e) {
@@ -82,7 +101,7 @@ public class NonNullArrayList<E> extends ArrayList<E> {
         private final ListIterator<E> target;
 
 
-        // Prevent null entries from being added
+        // Prevent null entries from being added.
         @Override
         public void add(E e) {
             Objects.requireNonNull(e, "Null values are not allowed");
@@ -94,6 +113,7 @@ public class NonNullArrayList<E> extends ArrayList<E> {
             Objects.requireNonNull(e, "Null values are not allowed");
             this.target.set(e);
         }
+
 
         // Passthrough all other operations.
         @Override

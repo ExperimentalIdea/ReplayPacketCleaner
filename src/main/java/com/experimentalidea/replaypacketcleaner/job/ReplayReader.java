@@ -17,6 +17,7 @@ package com.experimentalidea.replaypacketcleaner.job;
 
 import com.experimentalidea.replaypacketcleaner.util.AsyncBufferedInputStream;
 import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
+import com.experimentalidea.replaypacketcleaner.util.VariableLengthNumberException;
 
 import java.io.*;
 import java.lang.invoke.MethodHandles;
@@ -153,7 +154,7 @@ public class ReplayReader implements Closeable, AutoCloseable {
     }
 
     // copy/pasted from the wiki
-    public int readVarInt() throws IOException {
+    public int readVarInt() throws IOException, VariableLengthNumberException {
         int value = 0;
         int position = 0;
         byte currentByte;
@@ -166,14 +167,14 @@ public class ReplayReader implements Closeable, AutoCloseable {
 
             position += 7;
 
-            if (position >= 32) throw new IOException("VarInt is too big");
+            if (position >= 32) throw new VariableLengthNumberException("VarInt is too big");
         }
 
         return value;
     }
 
     // copy/pasted from the wiki
-    public long readVarLong() throws IOException {
+    public long readVarLong() throws IOException, VariableLengthNumberException {
         long value = 0;
         int position = 0;
         byte currentByte;
@@ -186,7 +187,7 @@ public class ReplayReader implements Closeable, AutoCloseable {
 
             position += 7;
 
-            if (position >= 64) throw new IOException("VarLong is too big");
+            if (position >= 64) throw new VariableLengthNumberException("VarLong is too big");
         }
 
         return value;

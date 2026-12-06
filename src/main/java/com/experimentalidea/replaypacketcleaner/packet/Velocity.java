@@ -15,33 +15,83 @@
  * */
 package com.experimentalidea.replaypacketcleaner.packet;
 
+import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
+
+/**
+ * Used to represent three component vector for expressing an entity's velocity.
+ * Implementations of this interface can be used with {@link PacketByteBuffer} to put/get the velocity in one method.
+ * <p>
+ * Typically implemented when need by classes extending {@link Packet}.
+ *
+ * @see VelocityHolder
+ */
 public interface Velocity {
 
+    /**
+     * Gets the x velocity.
+     *
+     * @return The velocity x value.
+     */
     public double getVelocityX();
 
-    public void setVelocityX(double velocityX);
+    /**
+     * Sets the x velocity to the provided value.
+     *
+     * @param x The new velocity x value.
+     */
+    public void setVelocityX(double x);
 
+    /**
+     * Gets the y velocity.
+     *
+     * @return The velocity y value.
+     */
     public double getVelocityY();
 
-    public void setVelocityY(double velocityY);
+    /**
+     * Sets the x velocity to the provided value.
+     *
+     * @param y The new velocity x value.
+     */
+    public void setVelocityY(double y);
 
+    /**
+     * Gets the z velocity.
+     *
+     * @return The velocity z value.
+     */
     public double getVelocityZ();
 
-    public void setVelocityZ(double velocityZ);
+    /**
+     * Sets the z velocity to the provided value.
+     *
+     * @param z The new velocity z value.
+     */
+    public void setVelocityZ(double z);
 
 
-    /// Velocity is typically implemented by the class representing the packet in question,
-    /// but in some cases we may just want a standalone object to hold the xyz velocity from a packet.
+    /**
+     * A standalone implementation of the {@link Velocity} interface.
+     * <p>
+     * Velocity is typically implemented by the class representing the packet in question,
+     * but in some cases a standalone object to hold the xyz velocity values may be useful.
+     */
     public class VelocityHolder implements Velocity {
 
-        public VelocityHolder(int x, int y, int z) {
+        /**
+         * Creates a new VelocityHolder with the provided xyz values.
+         */
+        public VelocityHolder(double x, double y, double z) {
             this.x = x;
             this.y = y;
             this.z = z;
         }
 
+        /**
+         * Creates a new VelocityHolder with the default xyz values of 0.
+         */
         public VelocityHolder() {
-            this(0, 0, 0);
+            this(0.0, 0.0, 0.0);
         }
 
         private double x, y, z;
