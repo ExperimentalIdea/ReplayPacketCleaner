@@ -50,7 +50,6 @@ public class AsyncBufferedOutputStream extends OutputStream {
 
     private final OutputStream wrappedOutputStream;
     private volatile boolean closed = false;
-    private volatile boolean flushing = false;
 
     private volatile Thread writeThread;
 
@@ -101,6 +100,27 @@ public class AsyncBufferedOutputStream extends OutputStream {
         }
     }
 
+    /// Flushes the currently active buffer and signals the write thread to terminate after all buffers in the writeBufferQueue have been processed.
+    /// Returns once the write thread has terminated.
+    private void flushAndTerminateWriteThread() throws IOException {
+        if(this.activeBuffer.position() > 0) {
+            // Flush out partially filled buffer.
+            this.switchBuffers();
+        }
+
+        // Push the currently active empty buffer which will cause the write thread to terminate upon hitting it.
+        this.switchBuffers();
+
+        while (true) {
+            try {
+                this.writeThread.join();
+                break;
+            } catch (InterruptedException e) {
+                // ignore
+            }
+        }
+    }
+
 
     /// Flushes all data currently held by this output stream. Blocks until all data has been flushed or an IOException occurs.
     @Override
@@ -112,28 +132,14 @@ public class AsyncBufferedOutputStream extends OutputStream {
             throw new IOException("Output Stream is closed.");
         }
 
-        this.switchBuffers();
-
-        this.flushing = true;
-
-        this.writeThread.interrupt();
-
-        while (true) {
-            try {
-                this.writeThread.join();
-                break;
-            } catch (InterruptedException e) {
-                // ignore
-            }
-        }
-
-        this.writeThread = null;
-
-        this.flushing = false;
+        this.flushAndTerminateWriteThread();
 
         if (this.ioException != null) {
             throw new IOException("An IOException occurred at some point after the calling of flush()", this.ioException);
         }
+
+        // Start new write thread.
+        this.writeThread = Thread.startVirtualThread(new Writer(this));
     }
 
     @Override
@@ -143,23 +149,10 @@ public class AsyncBufferedOutputStream extends OutputStream {
                 throw new IOException("An IOException occurred at some point in the past when data was written out.", this.ioException);
             }
 
-            // Ensure the active buffer's contents can be written out.
-            this.switchBuffers();
-
             this.closed = true;
 
-            if (this.writeThread != null) {
-                this.writeThread.interrupt();
+            this.flushAndTerminateWriteThread();
 
-                while (true) {
-                    try {
-                        this.writeThread.join();
-                        break;
-                    } catch (InterruptedException e) {
-                        // ignore
-                    }
-                }
-            }
             try {
                 this.wrappedOutputStream.close();
             } catch (IOException ioException) {
@@ -178,18 +171,19 @@ public class AsyncBufferedOutputStream extends OutputStream {
 
     /// Takes the currently active buffer and pushes it to the writeBufferQueue so it's contents can be written out. (if it is not empty)
     /// Then takes a buffer from the availableBufferQueue to be used going forward.
-    private void switchBuffers() {
-        if (this.activeBuffer.position() > 0) {
-            this.writeBufferQueue.add(this.activeBuffer);
-            this.activeBuffer = null;
+    private void switchBuffers() throws IOException {
+        this.writeBufferQueue.add(this.activeBuffer);
+        this.activeBuffer = null;
 
-            while (this.activeBuffer == null) {
-                try {
-                    this.activeBuffer = this.availableBufferQueue.take();
-                } catch (InterruptedException e) {
-                    // do nothing.
-                }
+        while (this.activeBuffer == null) {
+            try {
+                this.activeBuffer = this.availableBufferQueue.take();
+            } catch (InterruptedException e) {
+                // do nothing.
             }
+        }
+        if (this.ioException != null) {
+            throw new IOException("An IOException occurred at some point in the past when data was written out.", this.ioException);
         }
     }
 
@@ -205,10 +199,7 @@ public class AsyncBufferedOutputStream extends OutputStream {
         @Override
         public void run() {
             while (true) {
-                if (this.outputStream.ioException != null || this.outputStream.closed) {
-                    return;
-                }
-                if (this.outputStream.flushing && this.outputStream.writeBufferQueue.isEmpty()) {
+                if (this.outputStream.ioException != null) {
                     return;
                 }
 
@@ -222,6 +213,11 @@ public class AsyncBufferedOutputStream extends OutputStream {
 
                 buffer.flip();
 
+                if (buffer.remaining() == 0 && this.outputStream.writeBufferQueue.isEmpty()) {
+                    // Empty buffer with no more buffers currently in queue indicate that this writer thread should terminate. (writer being flushed or closed)
+                    return;
+                }
+
                 // Write out the buffer.
                 try {
                     this.outputStream.wrappedOutputStream.write(buffer.array(), 0, buffer.limit());
@@ -232,7 +228,7 @@ public class AsyncBufferedOutputStream extends OutputStream {
                         this.outputStream.ioException = ioException;
                     }
 
-                    // Wake up consumer thread if it's blocked on availableBufferQueue.take()
+                    // On a IOException wake up consumer thread if it's blocked on availableBufferQueue.take()
                     buffer.clear().flip();
                     this.outputStream.availableBufferQueue.add(buffer);
                 }
