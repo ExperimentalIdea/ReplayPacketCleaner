@@ -45,7 +45,7 @@ public class ReplayPacketCleaner {
     public static final File APP_LOGS_FOLDER = new File(APP_ROOT_FOLDER, "logs");
 
     /// @see com.experimentalidea.replaypacketcleaner.config.Option
-    public static final int APP_PROFILE_JSON_VERSION = 1;
+    public static final int APP_PROFILE_JSON_VERSION = 2;
     public static final int APP_PROTOCOL_JSON_VERSION = 2;
 
     public static final String DOT_MCPR_EXTENSION = ".mcpr";

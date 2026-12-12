@@ -21,12 +21,14 @@ import com.experimentalidea.replaypacketcleaner.config.Option;
 import com.experimentalidea.replaypacketcleaner.job.listener.*;
 import com.experimentalidea.replaypacketcleaner.packet.listener.PacketListener;
 import com.experimentalidea.replaypacketcleaner.protocol.*;
+import com.experimentalidea.replaypacketcleaner.util.NonNullArrayList;
 import com.experimentalidea.replaypacketcleaner.util.PacketByteBuffer;
 
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import java.util.zip.*;
 
 public class ReplayJob extends Job implements Runnable, Closeable {
@@ -348,8 +350,9 @@ public class ReplayJob extends Job implements Runnable, Closeable {
             if (this.configuration.getBoolean(Option.BLOCK_ANIMATION_REMOVE)) {
                 packetListenerList.add(new BlockActionRemover());
             }
-            if (this.configuration.getBoolean(Option.ENTITIES_REMOVE_ALL)) {
-                packetListenerList.add(new EntityRemover());
+            EntityRemover.Action entityRemoverAction = EntityRemover.Action.valueOf(this.configuration.getString(Option.ENTITIES_ACTION));
+            if (entityRemoverAction != EntityRemover.Action.NONE) {
+                packetListenerList.add(new EntityRemover(entityRemoverAction, new NonNullArrayList<>(Stream.of(this.configuration.getStringArray(Option.ENTITIES_LIST)).map(EntityType::valueOf).toList())));
             }
             if (this.configuration.getBoolean(Option.PARTICLE_REMOVE_ALL)) {
                 packetListenerList.add(new ParticleRemover());
@@ -400,7 +403,7 @@ public class ReplayJob extends Job implements Runnable, Closeable {
             long sourceReplaySizeBytes = sourceZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME).getSize();
             long targetReplaySizeBytes = targetZipFile.getEntry(ReplayPacketCleaner.RECORDING_TMCPR_FILE_NAME).getSize();
 
-            if(sourceReplaySizeBytes != targetReplaySizeBytes) {
+            if (sourceReplaySizeBytes != targetReplaySizeBytes) {
                 Log.severe("Input & output replay sizes for Test Job #" + this.getJobNumber() + " do not match! (input: " + sourceReplaySizeBytes + ", output: " + targetReplaySizeBytes + ")");
             }
 

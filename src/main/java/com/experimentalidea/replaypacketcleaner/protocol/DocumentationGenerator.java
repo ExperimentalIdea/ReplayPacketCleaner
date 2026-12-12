@@ -185,7 +185,7 @@ public class DocumentationGenerator {
      * @return List of tokens, in the order of the provided protocol list.
      * Tokens can reference undefined resources (ProtocolMapper.UNDEFINED_RESOURCE_NAME) if the type is supported but doesn't have a resource name.
      */
-    private static List<SupportedRangeToken> getSupportedVersionRange(List<Protocol> protocolList, Enum<?> type, boolean splitForResources) {
+    public static List<SupportedRangeToken> getSupportedVersionRange(List<Protocol> protocolList, Enum<?> type, boolean splitForResources) {
         List<SupportedRangeToken> tokenList = new ArrayList<>();
 
         Iterator<Protocol> iterator = protocolList.iterator();
@@ -688,7 +688,7 @@ public class DocumentationGenerator {
      * @param type The enum type.
      * @return Formated name string
      */
-    private static String formatedName(Enum<?> type) {
+    public static String formatedName(Enum<?> type) {
         char[] characters = type.name().toCharArray();
         characters[0] = Character.toUpperCase(characters[0]);
         if (characters.length > 1) {
@@ -712,7 +712,7 @@ public class DocumentationGenerator {
     }
 
 
-    private static class SupportedRangeToken {
+    public static class SupportedRangeToken {
 
         public SupportedRangeToken(Protocol beginningProtocol, String resource) {
             this.beginningProtocol = beginningProtocol;
@@ -732,7 +732,7 @@ public class DocumentationGenerator {
             return this.endingProtocol;
         }
 
-        public void setEndingProtocol(Protocol endingProtocol) {
+        protected void setEndingProtocol(Protocol endingProtocol) {
             this.endingProtocol = endingProtocol;
         }
 

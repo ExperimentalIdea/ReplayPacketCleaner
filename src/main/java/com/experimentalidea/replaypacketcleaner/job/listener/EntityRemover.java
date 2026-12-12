@@ -19,37 +19,53 @@ import com.experimentalidea.replaypacketcleaner.util.IntArrayList;
 import com.experimentalidea.replaypacketcleaner.packet.*;
 import com.experimentalidea.replaypacketcleaner.packet.listener.*;
 import com.experimentalidea.replaypacketcleaner.protocol.EntityType;
+import com.experimentalidea.replaypacketcleaner.util.NonNullArrayList;
 
-/// Remove all entities, except players.
+import java.util.Arrays;
+
+/// Remove entities base on a list of entity types that should be kept or destroyed.
 public class EntityRemover implements PacketListener {
 
-    public EntityRemover() {
-        this.exemptEntities = new IntArrayList(8);
-    }
+    public EntityRemover(Action action, NonNullArrayList<EntityType> entityTypes) {
+        this.exemptEntities = new IntArrayList(256);
 
-    private final IntArrayList exemptEntities;
+        this.isExempt = new boolean[EntityType.values().length];
+        if (action == Action.DESTROY) {
+            Arrays.fill(this.isExempt, true);
+        }
 
-
-    // Track player entities ids and remove spawn packets for anything that is not a player.
-    @PacketHandler(ignoreCancelled = true)
-    public void onSpawnEntityPacket(SpawnEntityPacket spawnEntityPacket) {
-        if (spawnEntityPacket.getEntityType() == EntityType.PLAYER) {
-            this.exemptEntities.add(spawnEntityPacket.getEntityID());
-        } else {
-            spawnEntityPacket.setWriteCanceled(true);
+        for (int i = 0; i < entityTypes.size(); i++) {
+            this.isExempt[entityTypes.get(i).ordinal()] = (action == Action.KEEP);
         }
     }
 
-    // Stop tracking a player's entity id when they are removed.
+    /// Holds a list of entity ids that are exempt from being destroyed for the lifetime of the entity. TODO: Replace with something else for better performance?
+    private final IntArrayList exemptEntities;
+
+    /// This array is indexed into using the entity type ordinal value to get if that type of entity is exempt from being destroyed.
+    private final boolean[] isExempt;
+
+
+    // Track entities ids and remove spawn packets for anything that is not exempt.
+    @PacketHandler(ignoreCancelled = true)
+    public void onSpawnEntityPacket(SpawnEntityPacket packet) {
+        if (this.isExempt[packet.getEntityType().ordinal()]) {
+            this.exemptEntities.add(packet.getEntityID());
+        } else {
+            packet.setWriteCanceled(true);
+        }
+    }
+
+    // Stop tracking of an entity id when it is removed.
     @PacketHandler
-    public void onRemoveEntitiesPacket(RemoveEntitiesPacket removeEntitiesPacket) {
-        IntArrayList entityIDs = removeEntitiesPacket.getEntityIDs();
+    public void onRemoveEntitiesPacket(RemoveEntitiesPacket packet) {
+        IntArrayList entityIDs = packet.getEntityIDs();
         for (int i = entityIDs.size() - 1; i >= 0; i--) {
             if (!this.exemptEntities.removeValue(entityIDs.get(i))) {
                 entityIDs.remove(i);
             }
         }
-        removeEntitiesPacket.setWriteCanceled(entityIDs.isEmpty());
+        packet.setWriteCanceled(entityIDs.isEmpty());
     }
 
 
@@ -80,6 +96,13 @@ public class EntityRemover implements PacketListener {
         if (!this.exemptEntities.contains(packet.getEntityID())) {
             packet.setWriteCanceled(true);
         }
+    }
+
+
+    public enum Action {
+        NONE,
+        KEEP,
+        DESTROY,
     }
 
 }

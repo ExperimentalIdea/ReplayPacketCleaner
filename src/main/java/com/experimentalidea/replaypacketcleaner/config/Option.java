@@ -29,10 +29,20 @@ public enum Option implements ConfigurationKey {
             new ValueType[]{ValueType.JSON_OBJECT, ValueType.JSON_OBJECT, ValueType.BOOLEAN},
             Boolean.FALSE),
 
-    ENTITIES_REMOVE_ALL(
-            new String[]{"profile", "entities", "remove_all"},
-            new ValueType[]{ValueType.JSON_OBJECT, ValueType.JSON_OBJECT, ValueType.BOOLEAN},
-            Boolean.FALSE),
+//    ENTITIES_REMOVE_ALL(
+//            new String[]{"profile", "entities", "remove_all"},
+//            new ValueType[]{ValueType.JSON_OBJECT, ValueType.JSON_OBJECT, ValueType.BOOLEAN},
+//            Boolean.FALSE),
+
+    ENTITIES_ACTION(
+            new String[]{"profile", "entities", "action"},
+            new ValueType[]{ValueType.JSON_OBJECT, ValueType.JSON_OBJECT, ValueType.STRING},
+            "NONE"),
+
+    ENTITIES_LIST(
+            new String[]{"profile", "entities", "list"},
+            new ValueType[]{ValueType.JSON_OBJECT, ValueType.JSON_OBJECT, ValueType.ARRAY_STRING},
+            new String[0]),
 
     PARTICLE_REMOVE_ALL(
             new String[]{"profile", "particle", "remove_all"},
@@ -50,6 +60,9 @@ public enum Option implements ConfigurationKey {
      * 1: Changed naming style from camelCase to snake_case to match style of protocol mapping jsons.
      *    Changed naming of block_action to block_animation.
      *    Changed profile json name saved in the replay archive to match the snake_case style (was replayPacketCleanerProfile.json, now replay_packet_cleaner_profile.json)
+     * 2: Removed ENTITIES_REMOVE_ALL option and replaced with the following:
+     *    Added ENTITIES_ACTION option of Type String. Valid Options "NONE", "KEEP", "DESTROY"
+     *    Added ENTITIES_LIST option of Type Array String. Any of the names in the EntityType Enum are valid values.
      */
     PROFILE_METADATA_DATA_VERSION(
             new String[]{"profile", "metadata", "data_version"},

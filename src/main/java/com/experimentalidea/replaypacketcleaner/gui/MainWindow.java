@@ -190,8 +190,11 @@ public class MainWindow {
         this.rainLevelSlider.addChangeListener(weatherOverrideListener);
         this.thunderLevelSlider.addChangeListener(weatherOverrideListener);
 
+        EntitiesTabContent entitiesTabContent = new EntitiesTabContent(this.profile, this.replayPacketCleanerInstance.getProtocolDirectory());
+
+        this.entitiesTab.add(entitiesTabContent.getEntitiesTabPanel());
+
         this.removeBlockAnimationCheckbox.addActionListener(new CheckboxListener(this.profile, Option.BLOCK_ANIMATION_REMOVE, this.removeBlockAnimationCheckbox));
-        this.removeEntitiesCheckbox.addActionListener(new CheckboxListener(this.profile, Option.ENTITIES_REMOVE_ALL, this.removeEntitiesCheckbox));
         this.removeParticlesCheckbox.addActionListener(new CheckboxListener(this.profile, Option.PARTICLE_REMOVE_ALL, this.removeParticlesCheckbox));
         this.removeSoundCheckbox.addActionListener(new CheckboxListener(this.profile, Option.SOUND_REMOVE_ALL, this.removeSoundCheckbox));
 
@@ -269,7 +272,7 @@ public class MainWindow {
     private JCheckBox overrideTimeCheckbox;
     private JTextField setTimeTextField;
     private JLabel setTimeTipText;
-    private JComboBox overrideWeatherDropdown;
+    private JComboBox<?> overrideWeatherDropdown;
     private JCheckBox removeLightingStrikesCheckbox;
     private JSlider rainLevelSlider;
     private JLabel rainLevelSliderLabel;
@@ -277,6 +280,8 @@ public class MainWindow {
     private JSlider thunderLevelSlider;
     private JLabel thunderLevelSliderLabel;
     private JLabel thunderLevelSliderValueDisplay;
+
+    private JPanel entitiesTab;
 
     private JPanel miscellaneousTab;
     private JCheckBox removeBlockAnimationCheckbox;
