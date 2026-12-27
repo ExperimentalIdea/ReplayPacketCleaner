@@ -149,6 +149,11 @@ public class ParseReplayTask implements Runnable, PacketInserter {
                 if (this.playPacketProcessors.get(packetType).listenersRegistered() == 0) {
                     this.writePacketHeader(timeStamp, packetSize, packetID);
                     this.writer.writeBytes(this.reader, packetDataSize);
+
+                    // Prepare for next cycle.
+                    this.packetIndex++;
+                    previousTimestamp = timeStamp;
+
                     continue;
                 }
 
