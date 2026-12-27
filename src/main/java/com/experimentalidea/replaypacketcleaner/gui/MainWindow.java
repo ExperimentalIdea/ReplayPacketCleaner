@@ -411,6 +411,10 @@ public class MainWindow {
         return this.jobList;
     }
 
+    public Map<UUID, Job> getJobTackerMap() {
+        return this.jobTrackerMap;
+    }
+
     public void submitAllAvailableJobs(File exportDirectory, boolean testFlag) {
         // Set the job tab as selected.
         this.tabbedReplayPane.setSelectedIndex(MainWindow.REPLAYS_TAB_JOBS);

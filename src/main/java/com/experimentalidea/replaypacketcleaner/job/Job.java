@@ -21,20 +21,14 @@ import java.util.UUID;
 public abstract class Job {
 
 
-    public Job(int jobNumber, UUID uuid, String name) {
-        Objects.requireNonNull(uuid, "uuid cannot be null");
-        Objects.requireNonNull(name, "name cannot be null");
+    public Job(int jobNumber, Replay replay) {
+        Objects.requireNonNull(replay, "replay cannot be null");
 
         this.jobNumber = jobNumber;
-        this.uuid = uuid;
-        this.name = name;
+        this.replay = replay;
 
         this.progress = Job.MIN_PROGRESS_VALUE;
         this.status = Status.PREPARING;
-    }
-
-    public Job(int jobNumber, Replay replay) {
-        this(jobNumber, replay.getUUID(), replay.getName());
     }
 
 
@@ -43,8 +37,7 @@ public abstract class Job {
 
 
     private final int jobNumber;
-    private final UUID uuid;
-    private final String name;
+    private final Replay replay;
 
     private volatile int progress;
     private volatile Status status;
@@ -68,7 +61,7 @@ public abstract class Job {
      * @return The job uuid.
      */
     public UUID getUUID() {
-        return this.uuid;
+        return this.replay.getUUID();
     }
 
     /**
@@ -77,7 +70,16 @@ public abstract class Job {
      * @return The name of this job. There are no guarantees that this name is unique from any other jobs known at runtime.
      */
     public String getName() {
-        return this.name;
+        return this.replay.getName();
+    }
+
+    /**
+     * Create and returns a clone of the Replay object held by this job.
+     *
+     * @return Clone of the Replay object held by this job.
+     */
+    public Replay getReplay() {
+        return this.replay.clone();
     }
 
     /**

@@ -26,7 +26,6 @@ import java.io.*;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.Charset;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -42,6 +41,7 @@ public class ReplayPacketCleaner {
     public static final String APP_VERSION = "0.3.2-alpha-snapshot"; // Update version in pom.xml to match.
     public static final String APP_FOLDER_NAME = System.getProperty("os.name").toLowerCase().contains("windows") ? APP_NAME : "." + APP_NAME.replaceAll(" ", "");
     public static final File APP_ROOT_FOLDER = (System.getProperty("os.name").toLowerCase().contains("windows") && System.getenv("APPDATA") != null) ? new File(System.getenv("APPDATA"), APP_FOLDER_NAME) : new File(System.getProperty("user.home"), APP_FOLDER_NAME);
+    public static final File APP_TMP_FOLDER = new File(APP_ROOT_FOLDER, "tmp");
     public static final File APP_LOGS_FOLDER = new File(APP_ROOT_FOLDER, "logs");
 
     /// @see com.experimentalidea.replaypacketcleaner.config.Option
@@ -59,8 +59,6 @@ public class ReplayPacketCleaner {
      */
     public static final String ARCHIVE_PROFILE_JSON_FILE_NAME = "replay_packet_cleaner_profile" + DOT_JSON_EXTENSION;
 
-
-    private File tempDirectory = null;
 
     private MainWindow mainWindow = null;
 
@@ -97,13 +95,9 @@ public class ReplayPacketCleaner {
         instance.asyncReads = asyncReplayReads;
         instance.asyncWrites = asyncReplayWrites;
 
-        try {
-            instance.tempDirectory = Files.createTempDirectory(instance.getClass().getPackageName()).toFile();
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to create a temp directory");
+        if(!ReplayPacketCleaner.APP_TMP_FOLDER.exists()){
+            ReplayPacketCleaner.APP_TMP_FOLDER.mkdir();
         }
-        instance.tempDirectory.deleteOnExit();
-        Log.info("Temp directory created at " + instance.tempDirectory.toString());
 
         int threads = Runtime.getRuntime().availableProcessors() - 1;
         if (threads < 1) {
@@ -331,30 +325,14 @@ public class ReplayPacketCleaner {
 
 
     public Job submitReplayJob(Replay replay) {
-        Objects.requireNonNull(replay.getConfiguration(), "Replay object doesn't have a configuration set");
-        Objects.requireNonNull(replay.getExportDirectory(), "Replay object doesn't have an Export Directory set");
-        if (this.jobs.containsKey(replay.getUUID())) {
-            throw new IllegalStateException("Could not submit job " + replay.getUUID() + " for " + replay.getName() + ": Job by this UUID is already submitted.");
-        }
-
-        ReplayJob job = new ReplayJob(
-                this.jobCounter.getAndIncrement(),
-                replay,
-                new File(this.tempDirectory, replay.getUUID().toString()),
-                this.protocolDirectory,
-                this.asyncReads,
-                this.asyncWrites);
-
-        this.jobs.put(job.getUUID(), job);
-        this.jobPreprocessingQueue.add(job);
-
-        Log.info("Job #" + job.getJobNumber() + " for " + job.getName() + " submitted.");
-
-        return job;
+        return this.submitReplayJob(replay, false);
     }
 
-    // todo: implement a better way of submitting test jobs
     public Job submitReplayTestJob(Replay replay) {
+        return this.submitReplayJob(replay, true);
+    }
+
+    private Job submitReplayJob(Replay replay, boolean testFlag) {
         Objects.requireNonNull(replay.getConfiguration(), "Replay object doesn't have a configuration set");
         Objects.requireNonNull(replay.getExportDirectory(), "Replay object doesn't have an Export Directory set");
         if (this.jobs.containsKey(replay.getUUID())) {
@@ -364,11 +342,11 @@ public class ReplayPacketCleaner {
         ReplayJob job = new ReplayJob(
                 this.jobCounter.getAndIncrement(),
                 replay,
-                new File(this.tempDirectory, replay.getUUID().toString()),
+                new File(ReplayPacketCleaner.APP_TMP_FOLDER, replay.getUUID().toString()),
                 this.protocolDirectory,
                 this.asyncReads,
                 this.asyncWrites,
-                true);
+                testFlag);
 
         this.jobs.put(job.getUUID(), job);
         this.jobPreprocessingQueue.add(job);

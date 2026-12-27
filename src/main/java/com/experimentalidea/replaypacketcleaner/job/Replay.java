@@ -26,7 +26,7 @@ import java.util.UUID;
 /**
  * Used to represent a source replay file that can be submitted for editing.
  */
-public class Replay {
+public class Replay implements Cloneable {
 
 //    /**
 //     * Represent a source replay file that can be submitted for editing.
@@ -144,4 +144,15 @@ public class Replay {
         this.configuration = configuration;
     }
 
+
+    @Override
+    public Replay clone() {
+        try {
+            Replay clone = (Replay) super.clone();
+            clone.configuration = this.configuration.copy();
+            return clone;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError();
+        }
+    }
 }
