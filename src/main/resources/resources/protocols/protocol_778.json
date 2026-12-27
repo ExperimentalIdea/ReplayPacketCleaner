@@ -18192,6 +18192,10 @@
         "resource": "minecraft:set_border_center",
         "id": 91
       },
+      "add_entity_motion": {
+        "resource": "minecraft:add_entity_motion",
+        "id": 2
+      },
       "merchant_offers": {
         "resource": "minecraft:merchant_offers",
         "id": 54
@@ -18681,10 +18685,6 @@
       "post_effects": {
         "resource": "minecraft:post_effects",
         "id": 10
-      },
-      "add_entity_motion": {
-        "resource": "minecraft:add_entity_motion",
-        "id": 2
       },
       "custom_report_details": {
         "resource": "minecraft:custom_report_details",
